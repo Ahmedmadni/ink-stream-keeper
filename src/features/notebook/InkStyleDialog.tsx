@@ -3,6 +3,7 @@ import { Dialog,DialogContent,DialogTitle,DialogDescription } from "@/components
 import { InkLayer } from "./InkMark";
 import { inkBounds } from "./ink";
 import { previewInkStyle,type InkStylePreview } from "./ink-style";
+import { canRefineInk } from "./ink-refinement";
 import type { InkStroke } from "./model";
 
 export type InkStyleSession={pageId:string;source:InkStroke[];ids:Set<string>;aspect:number;remainingBytes:number};
@@ -11,13 +12,15 @@ export function InkStyleDialog({session,onApply,onCancel}:{session:InkStyleSessi
   const [color,setColor]=useState(first?.color??"#293648"),[width,setWidth]=useState(String(first?.width??4));
   const [brush,setBrush]=useState<"solid"|"pencil">(first?.brush??"solid");
   const [editColor,setEditColor]=useState(false),[editWidth,setEditWidth]=useState(false),[editBrush,setEditBrush]=useState(false);
+  const [editRefinement,setEditRefinement]=useState(false),[refinement,setRefinement]=useState(50);
+  const canRefine=selected.length>0&&selected.every(canRefineInk);
   const [applyError,setApplyError]=useState("");
-  useEffect(()=>setApplyError(""),[color,width,brush,editColor,editWidth,editBrush]);
+  useEffect(()=>setApplyError(""),[color,width,brush,editColor,editWidth,editBrush,editRefinement,refinement]);
   const mixedColor=selected.some(s=>s.color.toLowerCase()!==first?.color.toLowerCase());
   const mixedWidth=selected.some(s=>s.width!==first?.width),mixedBrush=selected.some(s=>s.brush!==first?.brush);
   const preview=useMemo(()=>previewInkStyle(session.source,session.ids,{
-    ...(editColor?{color}:{}),...(editWidth?{width:width.trim()?Number(width):NaN}:{}),...(editBrush?{brush}:{}),
-  },session.aspect,session.remainingBytes),[session,color,width,brush,editColor,editWidth,editBrush]);
+    ...(editColor?{color}:{}),...(editWidth?{width:width.trim()?Number(width):NaN}:{}),...(editBrush?{brush}:{}),...(editRefinement?{refinement:refinement/100}:{}),
+  },session.aspect,session.remainingBytes),[session,color,width,brush,editColor,editWidth,editBrush,editRefinement,refinement]);
   const bounds=inkBounds(preview.strokes.filter(s=>session.ids.has(s.id)),session.aspect);
   const canBrush=selected.length>0&&selected.every(s=>s.tool==="pen");
   const button="min-h-11 rounded-xl border border-border bg-secondary px-4 text-sm font-semibold disabled:opacity-40";
@@ -31,6 +34,9 @@ export function InkStyleDialog({session,onApply,onCancel}:{session:InkStyleSessi
         <input type="number" disabled={!editWidth} min={1} max={40} step={.5} value={width} aria-label="سمك الحبر المحدد" onChange={e=>setWidth(e.target.value)} className="min-h-11 w-24 rounded-lg border border-border bg-background px-2"/></div>
       <div className="flex items-center gap-3"><label className="flex min-h-11 flex-1 items-center gap-2"><input type="checkbox" disabled={!canBrush} checked={editBrush} onChange={e=>setEditBrush(e.target.checked)} aria-label="تغيير خامة التحديد"/>خامة القلم {mixedBrush&&!editBrush&&<small className="text-muted-foreground">متعدد</small>}</label>
         <select disabled={!editBrush} value={brush} aria-label="خامة الحبر المحدد" onChange={e=>setBrush(e.target.value as "solid"|"pencil")} className="min-h-11 rounded-lg border border-border bg-background px-2"><option value="solid">حبر مصمت</option><option value="pencil">قلم رصاص</option></select></div>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={editRefinement} disabled={!canRefine} onChange={e=>setEditRefinement(e.target.checked)} aria-label="تحسين انحناءات الحبر"/>تنعيم اهتزاز القلم</label>
+      <label className="block text-xs text-muted-foreground">درجة التنعيم · {refinement}%<input type="range" min={0} max={100} step={5} disabled={!editRefinement||!canRefine} value={refinement} onChange={e=>setRefinement(Number(e.target.value))} aria-label="درجة تحسين انحناءات الحبر" className="block w-full accent-primary"/></label>
+      <p className="text-xs text-muted-foreground">{canRefine?"تنقيح محدود للانحناءات مع حفظ النقاط والضغط والزمن. يمكنك التراجع بعد التطبيق.":"يتطلب التنعيم ضربات قلم غير ممسوحة وغير معدلة هندسيًا."}</p>
       {!canBrush&&<p className="text-xs text-muted-foreground">لتغيير الخامة، حدد ضربات قلم دون مظلل.</p>}
     </div>
     <svg role="img" aria-label="معاينة نمط الحبر المحدد" className="h-40 w-full rounded-xl border border-border bg-white" viewBox={bounds?`${bounds.x-30} ${bounds.y*session.aspect-30} ${Math.max(60,bounds.width+60)} ${Math.max(60,bounds.height*session.aspect+60)}`:"0 0 1000 200"}>
