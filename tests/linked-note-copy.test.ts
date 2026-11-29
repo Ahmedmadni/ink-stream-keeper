@@ -1,0 +1,54 @@
+import { describe,expect,test } from "bun:test";
+import { startLinkedNoteCopy,resumeLinkedNoteCopy,type LinkedCopyPorts,type CommittedCopy } from "../src/features/notebook/linked-note-copy";
+import { parseVaultNoteCopy,serializeVaultNoteCopy } from "../src/features/notebook/vault-note";
+import { decryptVaultField } from "../src/lib/vault-crypto";
+import type { JournalRecord } from "../src/features/notebook/vault-attachment-journal";
+const userId="11111111-1111-4111-8111-111111111111",noteId="22222222-2222-4222-8222-222222222222",transferId="33333333-3333-4333-8333-333333333333";
+async function fixture(){
+  const key=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  const context={userId,noteId,transferId};
+  const note={id:noteId,user_id:userId,title:"عنوان خاص",content:"<p>سر</p>",updated_at:"2026-11-29"};
+  const records=new Map<string,JournalRecord>();
+  const state={active:true,uploads:0,commits:0,stored:null as Blob|null,entry:null as CommittedCopy|null,lose:false,fail:false};
+  const assertActive=async()=>{if(!state.active)throw Error("locked");};
+  const p:LinkedCopyPorts={
+    source:{assertActive,async readNote(){return {...note};},async listAttachments(){return [{id:"a",user_id:userId,note_id:noteId,name:"secret.pdf",mime_type:"application/pdf",size_bytes:2,storage_path:userId+"/a",created_at:"2026-11-29"}];},async download(){return new Blob([new Uint8Array([1,2])]);}},
+    journal:{async add(r){if(records.has(r.id))throw Error("duplicate");records.set(r.id,r);},async get(id){return records.get(id);}},
+    storage:{assertActive,async download(){return state.stored;},async uploadNew(_path,body){state.uploads++;state.stored=body;}},
+    registry:{assertActive,async read(){return state.entry;},async commit(row,reference){state.commits++;if(state.fail)throw Error("failed");state.entry={row,reference};if(state.lose)throw Error("lost");}}
+  };
+  return {key,context,note,state,p};
+}
+describe("linked encrypted note copies",()=>{
+  test("retains legacy parser and creates encrypted V2 metadata linked to exact package",async()=>{
+    const {key,context,state,p}=await fixture();
+    expect(parseVaultNoteCopy(serializeVaultNoteCopy("legacy","<p>old</p>"))?.version).toBe(1);
+    expect(await startLinkedNoteCopy(context,key,p)).toEqual({entryId:transferId,verifiedFileCount:1});
+    const stored=state.entry!;
+    expect(stored.row.notes).not.toContain("سر");
+    const parsed=parseVaultNoteCopy((await decryptVaultField(stored.row.notes,"notes",key)).value);
+    expect(parsed?.version).toBe(2);
+    if(parsed?.version===2)expect(parsed.attachments.sha256).toBe(stored.reference.sha256);
+    await resumeLinkedNoteCopy(userId,transferId,key,p);
+    expect(state.uploads).toBe(1);expect(state.commits).toBe(1);
+  });
+  test("lost commit response is accepted only after verifying both records",async()=>{
+    const {key,context,state,p}=await fixture();state.lose=true;
+    await startLinkedNoteCopy(context,key,p);
+    expect(state.commits).toBe(1);
+  });
+  test("failed commit can be resumed without duplicate upload",async()=>{
+    const {key,context,state,p}=await fixture();state.fail=true;
+    await expect(startLinkedNoteCopy(context,key,p)).rejects.toThrow();
+    state.fail=false;await resumeLinkedNoteCopy(userId,transferId,key,p);
+    expect(state.uploads).toBe(1);expect(state.commits).toBe(2);
+  });
+  test("source change or reference tampering blocks approval",async()=>{
+    const {key,context,note,state,p}=await fixture();
+    await startLinkedNoteCopy(context,key,p);
+    note.content="changed";
+    await expect(resumeLinkedNoteCopy(userId,transferId,key,p)).rejects.toThrow();
+    note.content="<p>سر</p>";state.entry!.reference.sha256="0".repeat(64);
+    await expect(resumeLinkedNoteCopy(userId,transferId,key,p)).rejects.toThrow();
+  });
+});
