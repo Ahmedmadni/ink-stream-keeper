@@ -7,6 +7,7 @@ import { callUntypedRpc } from "../backup/rpc";
 import { createLinkedCopyPorts } from "./linked-note-copy-port";
 import { startLinkedNoteCopy,resumeLinkedNoteCopy } from "./linked-note-copy";
 import { browserAttachmentJournal } from "./vault-attachment-journal-idb";
+import { cleanCommittedJournal } from "./vault-journal-cleanup";
 import { listNoteTransferIds } from "./linked-copy-discovery";
 import type { NoteAutosave } from "../notes/autosave";
 
@@ -83,6 +84,21 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
       inFlight.current=false;
     }
   }
+  async function clean(id:string){
+    if(inFlight.current||ready!==true)return;
+    if(!window.confirm("إزالة سجل الاستئناف المؤقت من هذا الجهاز فقط بعد التحقق من النسخة في الخزنة؟ لن تُحذف المذكرة أو مرفقاتها."))return;
+    inFlight.current=true;
+    const token=++epoch.current;
+    const active=()=>mounted.current&&epoch.current===token&&!document.hidden;
+    setBusy(true);setError("");setMessage("");
+    try{
+      const key=vaultSession.requireKey(userId);
+      const p=createLinkedCopyPorts(userId,key,active);
+      await cleanCommittedJournal(userId,noteId,id,key,browserAttachmentJournal,p.registry,p.storage);
+      if(active()){setIds(prev=>prev.filter(v=>v!==id));setMessage("أُزيل سجل الاستئناف المحلي فقط. النسخة المشفرة والأصل محفوظان.");}
+    }catch{if(active())setError("تعذر تأكيد النسخة الكاملة. لم يُعتمد تنظيف السجل المحلي؛ أعد فتح النافذة للتحقق.");}
+    finally{if(active())setBusy(false);inFlight.current=false;}
+  }
   return <Dialog open onOpenChange={open=>{if(!open)onClose();}}>
     <DialogContent dir="rtl" className="max-h-[85dvh] w-[92vw] overflow-y-auto rounded-2xl p-5 [&>button]:left-3 [&>button]:right-auto">
       <DialogHeader className="pe-8 text-start sm:text-start">
@@ -96,7 +112,7 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
         <p className="text-xs text-muted-foreground">حتى 32 مرفقًا بإجمالي 16 ميجابايت.</p>
         {ids.length>0&&<div className="space-y-2">
           <p className="text-sm font-semibold">عمليات محفوظة على هذا الجهاز</p>
-          {ids.map(id=><button key={id} disabled={busy} type="button" onClick={()=>void run(id)} className="min-h-11 w-full rounded-xl border border-border px-3 text-sm disabled:opacity-50">استئناف أو التحقق من النسخة · {id.slice(0,8)}</button>)}
+          {ids.map(id=><div key={id} className="space-y-1 rounded-xl border border-border p-2"><button disabled={busy} type="button" onClick={()=>void run(id)} className="min-h-11 w-full rounded-lg bg-secondary px-3 text-sm disabled:opacity-50">استئناف أو التحقق من النسخة · {id.slice(0,8)}</button><button disabled={busy} type="button" onClick={()=>void clean(id)} className="min-h-11 w-full rounded-lg px-3 text-sm text-muted-foreground disabled:opacity-50">إزالة سجل الاستئناف المحلي بعد التحقق</button></div>)}
         </div>}
       </div>}
       <button disabled={busy} type="button" onClick={()=>{onClose();void onTextOnly();}} className="min-h-11 rounded-xl bg-secondary px-3 text-sm font-semibold disabled:opacity-50">نسخ النص والصفحات فقط (بدون المرفقات)</button>

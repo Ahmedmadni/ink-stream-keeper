@@ -1,6 +1,7 @@
 import { describe,expect,test } from "bun:test";
 import { startLinkedNoteCopy,resumeLinkedNoteCopy,type LinkedCopyPorts,type CommittedCopy } from "../src/features/notebook/linked-note-copy";
 import { parseVaultNoteCopy,serializeVaultNoteCopy } from "../src/features/notebook/vault-note";
+import { cleanCommittedJournal,type CleanableAttachmentJournal } from "../src/features/notebook/vault-journal-cleanup";
 import { decryptVaultField } from "../src/lib/vault-crypto";
 import type { JournalRecord } from "../src/features/notebook/vault-attachment-journal";
 const userId="11111111-1111-4111-8111-111111111111",noteId="22222222-2222-4222-8222-222222222222",transferId="33333333-3333-4333-8333-333333333333";
@@ -17,7 +18,8 @@ async function fixture(){
     storage:{assertActive,async download(){return state.stored;},async uploadNew(_path,body){state.uploads++;state.stored=body;}},
     registry:{assertActive,async read(){return state.entry;},async commit(row,reference){state.commits++;if(state.fail)throw Error("failed");state.entry={row,reference};if(state.lose)throw Error("lost");}}
   };
-  return {key,context,note,state,p};
+  const journal:CleanableAttachmentJournal={...p.journal,async listKeys(prefix){return [...records.keys()].filter(k=>k.startsWith(prefix));},async removeIfUnchanged(expected){if(records.get(expected.id)!==expected)return false;return records.delete(expected.id);}};
+  return {key,context,note,state,p,journal,records};
 }
 describe("linked encrypted note copies",()=>{
   test("retains legacy parser and creates encrypted V2 metadata linked to exact package",async()=>{
@@ -50,5 +52,32 @@ describe("linked encrypted note copies",()=>{
     await expect(resumeLinkedNoteCopy(userId,transferId,key,p)).rejects.toThrow();
     note.content="<p>سر</p>";state.entry!.reference.sha256="0".repeat(64);
     await expect(resumeLinkedNoteCopy(userId,transferId,key,p)).rejects.toThrow();
+  });
+});
+
+describe("safe local journal cleanup",()=>{
+  test("cleans only verified committed staging, even if the original note changed",async()=>{
+    const {key,context,note,state,p,journal,records}=await fixture();
+    await startLinkedNoteCopy(context,key,p);note.content="new source";
+    await cleanCommittedJournal(userId,noteId,transferId,key,journal,p.registry,p.storage);
+    expect(records.size).toBe(0);expect(state.entry).not.toBeNull();expect(state.stored).not.toBeNull();expect(state.uploads).toBe(1);expect(note.content).toBe("new source");
+  });
+  test("uncommitted or damaged remote package keeps local journal",async()=>{
+    const f=await fixture();f.state.fail=true;
+    await expect(startLinkedNoteCopy(f.context,f.key,f.p)).rejects.toThrow();
+    await expect(cleanCommittedJournal(userId,noteId,transferId,f.key,f.journal,f.p.registry,f.p.storage)).rejects.toThrow();
+    expect(f.records.size).toBe(1);
+    f.state.fail=false;await resumeLinkedNoteCopy(userId,transferId,f.key,f.p);
+    f.state.stored=new Blob([new Uint8Array([1])]);
+    await expect(cleanCommittedJournal(userId,noteId,transferId,f.key,f.journal,f.p.registry,f.p.storage)).rejects.toThrow();
+    expect(f.records.size).toBe(1);
+  });
+  test("wrong note, lock, or changed local record never remove staging",async()=>{
+    const f=await fixture();await startLinkedNoteCopy(f.context,f.key,f.p);
+    await expect(cleanCommittedJournal(userId,transferId,transferId,f.key,f.journal,f.p.registry,f.p.storage)).rejects.toThrow();
+    f.state.active=false;await expect(cleanCommittedJournal(userId,noteId,transferId,f.key,f.journal,f.p.registry,f.p.storage)).rejects.toThrow();
+    f.state.active=true;f.journal.removeIfUnchanged=async()=>false;
+    await expect(cleanCommittedJournal(userId,noteId,transferId,f.key,f.journal,f.p.registry,f.p.storage)).rejects.toThrow();
+    expect(f.records.size).toBe(1);
   });
 });
