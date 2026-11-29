@@ -1,3 +1,4 @@
+import { encryptBackup, decryptBackup, encryptBackupV2, decryptSupportedBackup } from "../src/features/backup/crypto";
 import { describe, expect, test } from "bun:test";
 import { parseSnapshotV2, composeBackupV2, validateBackupV2 } from "../src/features/backup/vault-backup-v2";
 import { prepareAttachmentPackage } from "../src/features/notebook/vault-attachment-transfer";
@@ -35,5 +36,40 @@ describe("vault v2 backup snapshot validation",()=>{
     const {ordinary,snap,port}=await setup();
     const altered=structuredClone(ordinary);altered.tables.notes[0].title="changed";
     await expect(composeBackupV2(snap,altered,port)).rejects.toThrow();
+  });
+});
+
+describe("version-bound encrypted backup envelope",()=>{
+  const password="secure backup passphrase 2026";
+  test("v2 encrypted round trip and v1 compatibility",async()=>{
+    const {ordinary,snap,port}=await setup();
+    const b=await composeBackupV2(snap,ordinary,port);
+    const encrypted=await encryptBackupV2(b,password,ACCOUNT);
+    expect(JSON.parse(encrypted).version).toBe(2);
+    expect(encrypted).not.toContain(ACCOUNT);
+    expect(encrypted).not.toContain(transfer);
+    expect(await decryptSupportedBackup(encrypted,password,ACCOUNT)).toEqual(b);
+    await expect(decryptBackup(encrypted,password)).rejects.toThrow("غير مدعوم");
+    const legacy=await encryptBackup(ordinary,password);
+    expect(await decryptSupportedBackup(legacy,password,ACCOUNT)).toEqual(ordinary);
+    expect(await decryptBackup(legacy,password)).toEqual(ordinary);
+  },15000);
+  test("wrong account, password, tampered ciphertext or version rejected",async()=>{
+    const {ordinary,snap,port}=await setup();
+    const b=await composeBackupV2(snap,ordinary,port);
+    const encrypted=await encryptBackupV2(b,password,ACCOUNT);
+    await expect(decryptSupportedBackup(encrypted,password,OTHER)).rejects.toThrow();
+    await expect(decryptSupportedBackup(encrypted,"incorrect password 2026",ACCOUNT)).rejects.toThrow();
+    const changed=JSON.parse(encrypted);changed.version=1;
+    await expect(decryptSupportedBackup(JSON.stringify(changed),password,ACCOUNT)).rejects.toThrow();
+    changed.version=2;changed.ciphertext=(changed.ciphertext[0]==="A"?"B":"A")+changed.ciphertext.slice(1);
+    await expect(decryptSupportedBackup(JSON.stringify(changed),password,ACCOUNT)).rejects.toThrow();
+  },15000);
+  test("rejects incomplete or invalid payload before encryption",async()=>{
+    const {ordinary,snap,port}=await setup();
+    const b=await composeBackupV2(snap,ordinary,port);
+    await expect(encryptBackupV2({...b,vaultFiles:[]},password,ACCOUNT)).rejects.toThrow();
+    await expect(encryptBackupV2(b,password,OTHER)).rejects.toThrow();
+    await expect(encryptBackupV2(b,"short",ACCOUNT)).rejects.toThrow();
   });
 });
