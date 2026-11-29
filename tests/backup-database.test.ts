@@ -480,3 +480,48 @@ describe("task categories and checklist rollup in PostgreSQL", () => {
     ).toBe(0);
   });
 });
+
+
+describe("vault package reference registry", () => {
+  const transfer = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  async function entryId() {
+    await asUser();
+    return (await db.query<{id:string}>("SELECT id FROM public.vault_entries WHERE user_id=$1 LIMIT 1",[ACCOUNT])).rows[0].id;
+  }
+  async function seedReference(entry:string,owner=ACCOUNT,size=100,hash="a".repeat(64)) {
+    await db.exec("RESET ROLE");
+    return db.query("INSERT INTO public.vault_attachment_references(transfer_id,user_id,vault_entry_id,size_bytes,sha256) VALUES($1,$2,$3,$4,$5)",[transfer,owner,entry,size,hash]);
+  }
+  test("owner reads registry; other account cannot; client cannot insert or mutate",async()=>{
+    const entry=await entryId();
+    await expect(db.query("INSERT INTO public.vault_attachment_references(transfer_id,user_id,vault_entry_id,size_bytes,sha256) VALUES($1,$2,$3,100,$4)",[transfer,ACCOUNT,entry,"a".repeat(64)])).rejects.toThrow("permission denied");
+    await seedReference(entry);
+    await asUser();
+    expect((await db.query("SELECT transfer_id FROM public.vault_attachment_references")).rows).toEqual([{transfer_id:transfer}]);
+    await expect(db.query("DELETE FROM public.vault_attachment_references")).rejects.toThrow("permission denied");
+    await expect(db.query("UPDATE public.vault_attachment_references SET size_bytes=101")).rejects.toThrow("permission denied");
+    await asUser(OTHER);
+    expect((await db.query("SELECT transfer_id FROM public.vault_attachment_references")).rows).toHaveLength(0);
+    await db.exec("RESET ROLE; SET ROLE anon");
+    await expect(db.query("SELECT * FROM public.vault_attachment_references")).rejects.toThrow("permission denied");
+  });
+  test("rejects cross-account linkage, bad size and invalid digest",async()=>{
+    const entry=await entryId();
+    await expect(seedReference(entry,OTHER)).rejects.toThrow();
+    await expect(seedReference(entry,ACCOUNT,0)).rejects.toThrow();
+    await expect(seedReference(entry,ACCOUNT,17302630)).rejects.toThrow();
+    await expect(seedReference(entry,ACCOUNT,100,"bad")).rejects.toThrow();
+    await seedReference(entry);
+    await expect(db.query("INSERT INTO public.vault_attachment_references(transfer_id,user_id,vault_entry_id,size_bytes,sha256) VALUES(gen_random_uuid(),$1,$2,100,$3)",[ACCOUNT,entry,"a".repeat(64)])).rejects.toThrow();
+  });
+  test("protects linked vault entry from deletion and prevents incomplete legacy exports",async()=>{
+    const entry=await entryId();
+    await seedReference(entry);
+    await asUser();
+    await expect(snapshot()).rejects.toThrow("MF_VAULT_PACKAGE_BACKUP_V2_REQUIRED");
+    await expect(db.query("DELETE FROM public.vault_entries WHERE id=$1",[entry])).rejects.toThrow();
+    expect((await db.query("SELECT id FROM public.vault_entries WHERE id=$1",[entry])).rows).toHaveLength(1);
+    await asUser(OTHER);
+    expect((await snapshot()).tables.vault_entries).toHaveLength(0);
+  });
+});
