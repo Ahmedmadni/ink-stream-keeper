@@ -1,6 +1,9 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import type { BackupPort } from "./service";
+import type { VersionedBackupPort } from "./versioned-service";
+import { MAX_VAULT_PACKAGE_BYTES } from "../notebook/vault-attachment-format";
+import { VAULT_ATTACHMENT_BUCKET } from "../notebook/vault-attachment-transfer";
 import { MAX_ATTACHMENT_BYTES } from "./format";
 import { callUntypedRpc } from "./rpc";
 
@@ -25,7 +28,7 @@ export function backupError(error: unknown): string {
   if (/^[\u0600-\u06ff]/.test(message)) return message;
   return "تعذرت العملية. تحقق من الاتصال وصلاحية الملف ثم حاول مجددًا. إعادة الاستعادة لا تكرر العناصر.";
 }
-export function createBackupPort(accountId: string, stillActive: () => boolean): BackupPort {
+export function createBackupPort(accountId: string, stillActive: () => boolean): VersionedBackupPort {
   const assertAccount = async () => {
     if (!stillActive()) throw new Error("تغير الحساب أو أُغلقت الشاشة.");
     const { data, error } = await supabase.auth.getUser();
@@ -34,6 +37,57 @@ export function createBackupPort(accountId: string, stillActive: () => boolean):
   };
   return {
     assertAccount,
+    async supportsV2() {
+      await assertAccount();
+      const {data,error}=await callUntypedRpc(supabase,"memoflow_backup_v2_ready");
+      await assertAccount();
+      if(error) {
+        if(error.code==="PGRST202")return false;
+        throw error;
+      }
+      if(data!==true)throw Error("تحديث النسخ الاحتياطي غير مكتمل.");
+      return true;
+    },
+    async snapshotV2() {
+      await assertAccount();
+      const {data,error}=await callUntypedRpc(supabase,"memoflow_export_v2");
+      await assertAccount();
+      if(error)throw error;
+      return data;
+    },
+    vaultPackages:{
+      assertAccount,
+      async download(path) {
+        if(!path.startsWith(accountId+"/"))throw Error("Invalid package path");
+        await assertAccount();
+        const {data,error}=await supabase.storage.from(VAULT_ATTACHMENT_BUCKET).download(path);
+        await assertAccount();
+        if(error) {
+          const status="statusCode" in error?String(error.statusCode):"";
+          if(status==="404"||(status==="400"&&error.message==="Object not found"))return null;
+          throw error;
+        }
+        if(data.size>MAX_VAULT_PACKAGE_BYTES)throw Error("حجم حزمة المرفقات غير صالح.");
+        return new Uint8Array(await data.arrayBuffer());
+      },
+      async uploadNew(path,bytes) {
+        if(!path.startsWith(accountId+"/")||bytes.length>MAX_VAULT_PACKAGE_BYTES)throw Error("Invalid package");
+        await assertAccount();
+        const {error}=await supabase.storage.from(VAULT_ATTACHMENT_BUCKET).upload(path,bytes,{contentType:"application/octet-stream",upsert:false,cacheControl:"0"});
+        await assertAccount();
+        if(error)throw error;
+      },
+    },
+    async restoreV2(backup) {
+      await assertAccount();
+      const {data,error}=await callUntypedRpc(supabase,"memoflow_restore_v2",{
+        expected_account:accountId,
+        payload:{version:2,accountId,tables:backup.tables,vaultPackages:backup.vaultPackages} as unknown as Json,
+      });
+      await assertAccount();
+      if(error)throw error;
+      return data;
+    },
     async snapshot() {
       const { data, error } = await callUntypedRpc(supabase, "memoflow_export_v1");
       if (error) throw error;
