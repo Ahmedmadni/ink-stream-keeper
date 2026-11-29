@@ -667,3 +667,26 @@ describe("linked note copy database commit",()=>{
     await expect(read()).rejects.toThrow("permission denied");
   });
 });
+
+describe("read-only vault storage diagnostics",()=>{
+  async function usage(id=ACCOUNT){
+    return (await db.query<{data:Record<string,unknown>}>("SELECT public.memoflow_vault_storage_usage($1) AS data",[id])).rows[0].data;
+  }
+  test("isolates account aggregates and distinguishes staged, missing and mismatched objects",async()=>{
+    const entry=(await db.query<{id:string}>("SELECT id FROM public.vault_entries WHERE user_id=$1",[ACCOUNT])).rows[0].id;
+    const transfer="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",stage="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    await db.exec("RESET ROLE");
+    await db.query("INSERT INTO public.vault_attachment_references(transfer_id,user_id,vault_entry_id,size_bytes,sha256) VALUES($1,$2,$3,100,$4)",[transfer,ACCOUNT,entry,"a".repeat(64)]);
+    await db.query("INSERT INTO storage.objects(id,name,bucket_id,metadata) VALUES(gen_random_uuid(),$1,'vault-attachment-packages',jsonb_build_object('size',99)),(gen_random_uuid(),$2,'vault-attachment-packages',jsonb_build_object('size',25)),(gen_random_uuid(),$3,'vault-attachment-packages',jsonb_build_object('size','invalid'))",[ACCOUNT+"/"+transfer+".mfa",ACCOUNT+"/"+stage+".mfa",OTHER+"/"+stage+".mfa"]);
+    await asUser();
+    expect(await usage()).toMatchObject({accountId:ACCOUNT,committedCount:1,committedBytes:100,stagedCount:1,stagedKnownBytes:25,sizeConflictCount:1,missingCount:0,unknownSizeCount:0});
+    await asUser(OTHER);
+    expect(await usage(OTHER)).toMatchObject({committedCount:0,stagedCount:1,stagedKnownBytes:0,unknownSizeCount:1});
+    await expect(usage()).rejects.toThrow("MF_ACCOUNT_CHANGED");
+    await db.exec("RESET ROLE");
+    await db.query("DELETE FROM storage.objects WHERE name=$1",[ACCOUNT+"/"+transfer+".mfa"]);
+    await asUser();expect(await usage()).toMatchObject({missingCount:1,sizeConflictCount:0});
+    await db.exec("RESET ROLE; SET ROLE anon");
+    await expect(usage()).rejects.toThrow("permission denied");
+  });
+});
