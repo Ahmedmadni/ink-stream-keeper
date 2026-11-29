@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { MAX_NOTEBOOK_BYTES, type InkStroke } from "./model";
+import { refineInkGeometry } from "./ink-refinement";
 import { visibleInkBounds, visibleInkRuns } from "./ink-segments";
 
 const schema=z.object({color:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),width:z.number().finite().min(1).max(40).optional(),
-  brush:z.enum(["solid","pencil"]).optional()}).strict();
+  brush:z.enum(["solid","pencil"]).optional(),refinement:z.number().finite().min(0).max(1).optional()}).strict();
 export type InkStylePatch=z.infer<typeof schema>;
 export type InkStylePreview={source:InkStroke[];strokes:InkStroke[];changed:boolean;error:string};
 /** Explicit paint edits leave capture, editing geometry and eraser domains
@@ -20,13 +21,14 @@ export function styleInk(source:InkStroke[],ids:Set<string>,input:InkStylePatch,
     if(!ids.has(s.id))return s;
     const color=patch.color!==undefined&&patch.color.toLowerCase()!==s.color.toLowerCase()?patch.color:s.color;
     const width=patch.width??s.width,brush=patch.brush===undefined?s.brush:patch.brush==="solid"?undefined:"pencil";
-    if(color===s.color&&width===s.width&&brush===s.brush)return s;
-    const changed={...s,color,width,brush};
-    if(width>s.width){
+    const refined=patch.refinement===undefined?s:refineInkGeometry(s,patch.refinement,aspect);
+    if(color===s.color&&width===s.width&&brush===s.brush&&refined===s)return s;
+    const changed={...refined,color,width,brush};
+    if(width>s.width||refined!==s){
       const b=visibleInkBounds(changed,aspect);let r=width/2;
       if(changed.tool==="pen"&&changed.pressures){r=0;for(const run of visibleInkRuns(changed,aspect))for(const p of run)r=Math.max(r,p.r);}
       if(b&&(b.x-r < -1e-5||b.y-r/aspect < -1e-5||b.x+b.width+r>1000.00001||b.y+b.height+r/aspect>1000.00001))
-        throw Error("زيادة السمك قد تُخرج الحبر خارج الورقة. قلّل السمك أو حرّك التحديد إلى الداخل.");
+        throw Error("قد يُخرج تعديل السمك أو المسار الحبر خارج الورقة. قلّل التعديل أو حرّك التحديد إلى الداخل.");
     }
     return changed;
   });
