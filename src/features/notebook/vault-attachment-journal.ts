@@ -69,3 +69,24 @@ export async function resumePreparedAttachment(
   await port.assertActive();
   return result;
 }
+
+/** Discover only transfer IDs for the active account. A journal record is not
+ * proof of a committed upload, and no metadata is decrypted during discovery. */
+export interface DiscoverableAttachmentJournal extends AttachmentJournalStore {
+  listKeys(accountPrefix: string): Promise<IDBValidKey[]>;
+}
+export async function listPreparedAttachmentIds(
+  userId: string, store: DiscoverableAttachmentJournal, assertActive: Active,
+): Promise<string[]> {
+  const prefix = idFor(userId, userId).split("/")[0] + "/";
+  await assertActive();
+  const keys = await store.listKeys(prefix);
+  await assertActive();
+  const ids: string[] = [];
+  for (const key of keys) {
+    if (typeof key !== "string" || !key.startsWith(prefix) || !key.endsWith(".mfa")) continue;
+    const transferId = key.slice(prefix.length, -4);
+    try { if (idFor(userId, transferId) === key) ids.push(transferId); } catch { /* invalid local key */ }
+  }
+  return [...new Set(ids)].sort();
+}

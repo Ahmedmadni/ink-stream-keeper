@@ -1,4 +1,4 @@
-import type { AttachmentJournalStore, JournalRecord } from "./vault-attachment-journal";
+import type { DiscoverableAttachmentJournal, JournalRecord } from "./vault-attachment-journal";
 
 const DB = "memoflow-vault-attachment-journal";
 const STORE = "prepared";
@@ -32,7 +32,12 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
     } catch (error) { db.close(); reject(error); }
   });
 }
-export const browserAttachmentJournal: AttachmentJournalStore = {
+export const browserAttachmentJournal: DiscoverableAttachmentJournal = {
   async add(record) { await transact("readwrite", store => store.add(record)); },
   async get(id) { return transact<JournalRecord | undefined>("readonly", store => store.get(id)); },
+  async listKeys(prefix) {
+    if (!/^[0-9a-f-]{36}[/]$/.test(prefix)) throw new Error("Invalid journal account prefix");
+    const range = IDBKeyRange.bound(prefix, prefix.slice(0, -1) + "0", false, true);
+    return transact<IDBValidKey[]>("readonly", store => store.getAllKeys(range));
+  },
 };
