@@ -732,7 +732,7 @@ function EntryRow({
           >
             <Pencil className="size-4" />
           </button>}
-          <button
+          {secureNote?.version!==2&&<button
             disabled={del.isPending}
             onClick={() => {
               if (confirm("حذف هذا الحساب؟"))
@@ -744,7 +744,7 @@ function EntryRow({
             aria-label="حذف"
           >
             <Trash2 className="size-4" />
-          </button>
+          </button>}
         </div>
       </div>
       {!isNoteCopy && <div className="mt-3 flex items-center gap-2 rounded-xl bg-secondary px-3 py-2">
@@ -770,7 +770,7 @@ function EntryRow({
             className="min-h-11 w-full rounded-xl bg-primary-soft px-3 text-sm font-semibold text-primary">
             {noteVisible ? "إخفاء المذكرة المحمية" : "عرض المذكرة المحمية"}
           </button>
-          {noteVisible && secureNote && <VaultSecureNotePreview copy={secureNote} />}
+          {noteVisible && secureNote && <VaultSecureNotePreview key={entry.id} copy={secureNote} entryId={entry.id} userId={entry.user_id} />}
           {noteVisible && !secureNote && <p role="alert" className="mt-2 text-xs text-destructive">
             بيانات هذه المذكرة المحمية غير صالحة. لم نحذف نسختها المشفرة.
           </p>}

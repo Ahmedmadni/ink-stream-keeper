@@ -4,6 +4,7 @@ import { type NotebookPage } from "./model";
 import { PageArtwork } from "./PageArtwork";
 import { pageLayout } from "./page-layout";
 import { type VaultNoteCopy, vaultNotePages } from "./vault-note";
+import { VaultAttachmentReader } from "./VaultAttachmentReader";
 
 function PageReader({ page }: { page: NotebookPage }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -24,7 +25,7 @@ function PageReader({ page }: { page: NotebookPage }) {
   </div>;
 }
 
-export function VaultSecureNotePreview({ copy }: { copy: VaultNoteCopy }) {
+export function VaultSecureNotePreview({ copy, entryId, userId }: { copy: VaultNoteCopy; entryId: string; userId: string }) {
   const [index, setIndex] = useState(0);
   let book: ReturnType<typeof vaultNotePages>;
   try { book = vaultNotePages(copy.content); }
@@ -36,7 +37,7 @@ export function VaultSecureNotePreview({ copy }: { copy: VaultNoteCopy }) {
   return (
     <section className="mt-3 space-y-3 rounded-xl border border-border bg-secondary/50 p-3">
       <p className="break-words text-sm font-bold">{copy.title}</p>
-      <p className="text-xs text-muted-foreground">نسخة مشفّرة داخل الخزنة · للقراءة فقط · لا تشمل مرفقات المذكرة</p>
+      <p className="text-xs text-muted-foreground">نسخة مشفّرة داخل الخزنة · للقراءة فقط{copy.version===1?" · لا تشمل مرفقات المذكرة":""}</p>
       {book ? (
         <>
           <div className="flex gap-2 overflow-x-auto" role="tablist" aria-label="صفحات المذكرة المحمية">
@@ -57,6 +58,7 @@ export function VaultSecureNotePreview({ copy }: { copy: VaultNoteCopy }) {
           {plainTextFromHtml(copy.content)}
         </p>
       )}
+      {copy.version===2&&<VaultAttachmentReader key={entryId} copy={copy} entryId={entryId} userId={userId}/>}
     </section>
   );
 }
