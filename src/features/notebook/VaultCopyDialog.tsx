@@ -1,0 +1,107 @@
+import { useEffect,useRef,useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription } from "@/components/ui/dialog";
+import { vaultSession } from "@/features/vault/session";
+import { supabase } from "@/integrations/supabase/client";
+import { callUntypedRpc } from "../backup/rpc";
+import { createLinkedCopyPorts } from "./linked-note-copy-port";
+import { startLinkedNoteCopy,resumeLinkedNoteCopy } from "./linked-note-copy";
+import { browserAttachmentJournal } from "./vault-attachment-journal-idb";
+import { listNoteTransferIds } from "./linked-copy-discovery";
+import type { NoteAutosave } from "../notes/autosave";
+
+export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{noteId:string;userId:string;controller:NoteAutosave;onClose:()=>void;onTextOnly:()=>Promise<void>}) {
+  const [ready,setReady]=useState<boolean|null>(null);
+  const [ids,setIds]=useState<string[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [message,setMessage]=useState("");
+  const mounted=useRef(false),epoch=useRef(0),inFlight=useRef(false);
+  const qc=useQueryClient();
+  useEffect(()=>{
+    mounted.current=true;
+    const token=++epoch.current;
+    const active=()=>mounted.current&&epoch.current===token&&!document.hidden;
+    const load=async()=>{
+      try {
+        const key=vaultSession.requireKey(userId);
+        const p=createLinkedCopyPorts(userId,key,active);
+        await p.registry.assertActive();
+        const {data,error}=await callUntypedRpc(supabase,"memoflow_linked_copy_ready");
+        await p.registry.assertActive();
+        if(error&&error.code==="PGRST202"){setReady(false);return;}
+        if(error||data!==true)throw Error("backend");
+        const matches=await listNoteTransferIds(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
+        if(active()){setIds(matches);setReady(true);}
+      }catch{if(active())setError("تعذر التحقق من جاهزية النسخ أو سجل النقل. أعد فتح النافذة.");}
+    };
+    void load();
+    const invalidate=()=>{epoch.current++;setIds([]);setReady(null);setBusy(false);setError("");setMessage("");};
+    const unsub=vaultSession.subscribe(invalidate);
+    const hide=()=>{if(document.hidden)invalidate();};
+    document.addEventListener("visibilitychange",hide);
+    return ()=>{mounted.current=false;epoch.current++;unsub();document.removeEventListener("visibilitychange",hide);};
+  },[noteId,userId]);
+  async function run(transferId?:string) {
+    if(inFlight.current||ready!==true)return;
+    if(!transferId&&ids.length&&!window.confirm("توجد عمليات محفوظة لهذه المذكرة. هل تريد إنشاء نسخة جديدة بدل استئناف إحداها؟"))return;
+    inFlight.current=true;
+    const token=++epoch.current;
+    const active=()=>mounted.current&&epoch.current===token&&!document.hidden;
+    setBusy(true);setError("");setMessage("");
+    try {
+      await controller.flush();
+      const saved=controller.getSnapshot();
+      if(!["clean","saved"].includes(saved.state))throw Error("احفظ المذكرة وحل التعارضات أولًا.");
+      const unchanged=()=>{const s=controller.getSnapshot();return ["clean","saved"].includes(s.state)&&s.draft.title===saved.draft.title&&s.draft.content===saved.draft.content;};
+      const key=vaultSession.requireKey(userId);
+      const p=createLinkedCopyPorts(userId,key,()=>active()&&unchanged());
+      // Ensure the authoritative saved text matches the editor, not merely a
+      // cached row, before preparing or resuming a transfer.
+      const read=p.source.readNote;
+      p.source.readNote=async(id)=>{
+        const row=await read(id);
+        if(!row||row.title!==saved.draft.title||row.content!==saved.draft.content)throw Error("تغيرت المذكرة؛ أعد تحميلها أولًا.");
+        return row;
+      };
+      const result=transferId?await resumeLinkedNoteCopy(userId,transferId,key,p):await startLinkedNoteCopy({userId,noteId,transferId:crypto.randomUUID()},key,p);
+      if(active()&&unchanged()){
+        await qc.invalidateQueries({queryKey:["vault","entries"]});
+        if(active())setMessage("حُفظت نسخة مشفرة وتحققنا من "+result.verifiedFileCount+" مرفق. الأصل محفوظ.");
+      }
+    }catch(e){if(active())setError(e instanceof Error&&/^[\u0600-\u06ff]/.test(e.message)?e.message:"تعذر التحقق من النسخة. الأصل محفوظ؛ استأنف العملية بدل إنشاء نسخة مكررة.");}
+    finally{
+      if(active()){
+        try{
+          const key=vaultSession.requireKey(userId);
+          const p=createLinkedCopyPorts(userId,key,active);
+          const matches=await listNoteTransferIds(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
+          if(active())setIds(matches);
+        }catch{if(active())setReady(null);}
+        if(active())setBusy(false);
+      }
+      inFlight.current=false;
+    }
+  }
+  return <Dialog open onOpenChange={open=>{if(!open)onClose();}}>
+    <DialogContent dir="rtl" className="max-h-[85dvh] w-[92vw] overflow-y-auto rounded-2xl p-5 [&>button]:left-3 [&>button]:right-auto">
+      <DialogHeader className="pe-8 text-start sm:text-start">
+        <DialogTitle>نسخ المذكرة إلى الخزنة</DialogTitle>
+        <DialogDescription className="leading-6">إنشاء نسخة مشفرة للقراءة فقط. ستبقى المذكرة الأصلية ومرفقاتها مرئية في قسم المذكرات. لا تشمل النسخة البنود الفرعية أو الموارد الخارجية المرتبطة.</DialogDescription>
+      </DialogHeader>
+      {ready===null&&!error&&<p role="status" className="text-sm text-muted-foreground">التحقق من جاهزية الخزنة…</p>}
+      {ready===false&&<p className="text-sm text-muted-foreground">يتطلب نسخ المرفقات تحديث قاعدة البيانات. يمكنك اختيار نسخ النص فقط.</p>}
+      {ready===true&&<div className="space-y-2">
+        <button disabled={busy} type="button" onClick={()=>void run()} className="min-h-12 w-full rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy?"جارٍ التشفير والتحقق…":"نسخ المذكرة ومرفقاتها"}</button>
+        <p className="text-xs text-muted-foreground">حتى 32 مرفقًا بإجمالي 16 ميجابايت.</p>
+        {ids.length>0&&<div className="space-y-2">
+          <p className="text-sm font-semibold">عمليات محفوظة على هذا الجهاز</p>
+          {ids.map(id=><button key={id} disabled={busy} type="button" onClick={()=>void run(id)} className="min-h-11 w-full rounded-xl border border-border px-3 text-sm disabled:opacity-50">استئناف أو التحقق من النسخة · {id.slice(0,8)}</button>)}
+        </div>}
+      </div>}
+      <button disabled={busy} type="button" onClick={()=>{onClose();void onTextOnly();}} className="min-h-11 rounded-xl bg-secondary px-3 text-sm font-semibold disabled:opacity-50">نسخ النص والصفحات فقط (بدون المرفقات)</button>
+      {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+      {message&&<p role="status" className="text-sm text-primary">{message}</p>}
+    </DialogContent>
+  </Dialog>;
+}
