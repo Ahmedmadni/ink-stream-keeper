@@ -33,3 +33,14 @@ export function refineInkGeometry(stroke:InkStroke,strength:number,aspect:number
   if(points.every((p,i)=>p===source[i]))return stroke;
   return {...stroke,controlPoints:points};
 }
+
+/** Restore raw capture geometry, not historical position or styling. Refuse
+ * cut/fragment domains so restoration cannot reveal an erased section. */
+export function canRestoreCapturedGeometry(stroke:InkStroke){
+  return stroke.tool==="pen"&&!stroke.cuts?.length&&!stroke.span;
+}
+export function restoreCapturedGeometry(stroke:InkStroke):InkStroke{
+  if(!canRestoreCapturedGeometry(stroke))throw Error("استعادة المسار الأصلي لا تدعم المقاطع الممسوحة أو المفصولة أو المظلل.");
+  if(!stroke.controlPoints&&!stroke.controlKnots)return stroke;
+  return {...stroke,controlPoints:undefined,controlKnots:undefined};
+}

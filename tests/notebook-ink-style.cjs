@@ -23,6 +23,14 @@ async function checkInkStyles(page,artifacts,readSaved){
   await panel(page).getByRole("alert").filter({hasText:"بين 1 و40"}).waitFor();
   assert.equal(await panel(page).getByRole("button",{name:"تطبيق نمط الحبر",exact:true}).isDisabled(),true);
   await panel(page).getByLabel("سمك الحبر المحدد",{exact:true}).fill("12");
+  const previewSvg=panel(page).getByRole("img",{name:"معاينة نمط الحبر المحدد",exact:true});
+  const afterPreview=await previewSvg.locator("path[data-stroke-id]").evaluateAll(es=>es.map(e=>e.getAttribute("stroke-width")));
+  const frame=await previewSvg.getAttribute("viewBox");
+  await panel(page).getByRole("button",{name:"قبل التعديل",exact:true}).click();
+  assert.equal(await previewSvg.getAttribute("viewBox"),frame,"comparison uses identical geometry scale");
+  assert.deepEqual(await previewSvg.locator("path[data-stroke-id]").evaluateAll(es=>es.map(e=>e.getAttribute("stroke-width"))),original.map(s=>String(s.width)));
+  await panel(page).getByRole("button",{name:"بعد التعديل",exact:true}).click();
+  assert.deepEqual(await previewSvg.locator("path[data-stroke-id]").evaluateAll(es=>es.map(e=>e.getAttribute("stroke-width"))),afterPreview);
   assert.deepEqual(await paths(),before);assert.equal(readSaved(),content,"preview cannot autosave paint changes");
   await page.setViewportSize({width:390,height:844});
   const box=await panel(page).boundingBox();assert.ok(box.x>=0&&box.x+box.width<=392&&box.y>=0&&box.y+box.height<=845);

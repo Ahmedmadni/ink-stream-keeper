@@ -1,0 +1,3 @@
+# Ink style comparison and capture geometry restoration
+
+Before/after switch uses a common viewBox and the actual shared ink renderer. It changes preview only, not the document. Explicit restore resets control points/knots (including transformed geometry), preserves current translation, paint, pressure and raw samples, and refuses clipped, split or highlighter selections. Existing bounds checks, one-step undo and full notebook validation apply. Also preserves the existing width-validation message for browser coverage. Three unit regressions and browser comparison checks. Actual tablet acceptance remains pending.
