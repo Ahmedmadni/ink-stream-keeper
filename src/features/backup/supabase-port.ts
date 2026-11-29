@@ -15,6 +15,8 @@ export function backupError(error: unknown): string {
     return "إعداد تشفير الخزنة الحالية مختلف عن النسخة. اختر نسخة أحدث أُنشئت بعد آخر تغيير للرمز؛ توقفت الاستعادة لحماية كلمات المرور.";
   if (/MF_ACCOUNT_CHANGED|MF_AUTH_REQUIRED/.test(message))
     return "تغير الحساب أو انتهت الجلسة. سجّل الدخول مجددًا.";
+  if (/MF_VAULT_PACKAGE_BACKUP_V2_REQUIRED/.test(message))
+    return "توجد مرفقات مشفّرة تتطلب إصدارًا أحدث للنسخ الاحتياطي. لم تُنشأ نسخة ناقصة.";
   if (/MF_TOO_LARGE/.test(message)) return "حجم البيانات يتجاوز الحد المدعوم لهذه النسخة.";
   if (/MF_|constraint|permission|row-level|duplicate key/i.test(message))
     return "تعذر استعادة البيانات بسبب تعارض أو علاقة غير صالحة. لم تتغير سجلاتك الحالية.";
