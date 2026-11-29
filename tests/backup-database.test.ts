@@ -609,3 +609,50 @@ describe("version 2 transactional vault restore",()=>{
     await expect(runV2(b)).rejects.toThrow("permission denied");
   });
 });
+
+describe("linked note copy database commit",()=>{
+  const transfer="eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const field="memoflow:vault:v2:"+"A".repeat(16)+"."+"B".repeat(22)+"==";
+  const row={id:transfer,user_id:ACCOUNT,label:field,username:field,url:field,notes:field,password_iv:"A".repeat(16),password_ct:"B".repeat(22)+"=="};
+  const link={transferId:transfer,vaultEntryId:transfer,size:100,sha256:"a".repeat(64),createdAt:"2026-11-29T00:00:00Z"};
+  async function stage(){
+    await db.exec("RESET ROLE");
+    await db.query("INSERT INTO storage.objects(id,name,bucket_id,metadata) VALUES(gen_random_uuid(),$1,'vault-attachment-packages',jsonb_build_object('size',100))",[ACCOUNT+"/"+transfer+".mfa"]);
+    await asUser();
+  }
+  async function commit(entry=row,ref=link,actor=ACCOUNT){
+    return (await db.query<{data:unknown}>("SELECT public.memoflow_commit_linked_note_copy($1::jsonb,$2::jsonb,$3::uuid) AS data",[JSON.stringify(entry),JSON.stringify(ref),actor])).rows[0].data;
+  }
+  async function read(actor=ACCOUNT){
+    return (await db.query<{data:unknown}>("SELECT public.memoflow_read_linked_note_copy($1,$2) AS data",[transfer,actor])).rows[0].data;
+  }
+  test("missing package rolls back entry; successful commit and exact retry are idempotent",async()=>{
+    expect(await read()).toBeNull();
+    await expect(commit()).rejects.toThrow("MF_VAULT_PACKAGE_MISSING");
+    expect(await read()).toBeNull();
+    await stage();
+    const first=await commit();
+    expect(first).toEqual(await read());
+    expect(await commit()).toEqual(first);
+    expect((await db.query("SELECT id FROM public.vault_entries WHERE id=$1",[transfer])).rows).toHaveLength(1);
+    expect((await db.query("SELECT transfer_id FROM public.vault_attachment_references WHERE transfer_id=$1",[transfer])).rows).toHaveLength(1);
+    expect((await db.query("SELECT id FROM public.notes WHERE id=$1",[NOTE])).rows).toHaveLength(1);
+  });
+  test("rejects changed ciphertext, invalid reference and plaintext; linked copy remains read-only",async()=>{
+    await stage();
+    await expect(commit({...row,notes:"plaintext"})).rejects.toThrow("MF_INVALID_PACKAGE");
+    await expect(commit(row,{...link,vaultEntryId:NOTE})).rejects.toThrow("MF_INVALID_PACKAGE");
+    await commit();
+    await expect(commit({...row,notes:field.replace("BBBB","CCCC")})).rejects.toThrow("MF_VAULT_PACKAGE_CONFLICT");
+    await expect(db.query("UPDATE public.vault_entries SET notes='changed' WHERE id=$1",[transfer])).rejects.toThrow("MF_VAULT_PACKAGE_READ_ONLY");
+    expect(await read()).not.toBeNull();
+  });
+  test("rejects cross-account and anonymous requests",async()=>{
+    await stage();await commit();await asUser(OTHER);
+    expect(await read(OTHER)).toBeNull();
+    await expect(commit(row,link,OTHER)).rejects.toThrow("MF_INVALID_PACKAGE");
+    await expect(read()).rejects.toThrow("MF_ACCOUNT_CHANGED");
+    await db.exec("RESET ROLE; SET ROLE anon");
+    await expect(read()).rejects.toThrow("permission denied");
+  });
+});
