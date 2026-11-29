@@ -40,7 +40,7 @@ beforeAll(async () => {
     CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb DEFAULT '{}');
     CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     GRANT USAGE ON SCHEMA auth, public, storage TO authenticated, anon, service_role;
-    CREATE TABLE storage.objects (id uuid, name text, bucket_id text);
+    CREATE TABLE storage.objects (id uuid, name text, bucket_id text, metadata jsonb);
     CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL, file_size_limit bigint, allowed_mime_types text[]);
     CREATE FUNCTION storage.foldername(text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$ SELECT string_to_array($1, '/') $$;`);
   for (const file of readdirSync("supabase/migrations")
@@ -49,7 +49,7 @@ beforeAll(async () => {
     await db.exec(readFileSync(`supabase/migrations/${file}`, "utf8"));
 }, 60_000);
 beforeEach(async () => {
-  await db.exec("RESET ROLE");
+  await db.exec("RESET ROLE; TRUNCATE storage.objects");
   await db.exec(`TRUNCATE ${TABLES.map((t) => `public.${t}`).join(", ")}, auth.users CASCADE`);
   await db.query(
     "INSERT INTO auth.users(id,email) VALUES ($1,'one@example.test'),($2,'two@example.test')",
@@ -552,5 +552,60 @@ describe("version 2 backup snapshot",()=>{
     await asUser();
     await db.query("INSERT INTO public.attachments(user_id,note_id,name,mime_type,size_bytes,storage_path) VALUES($1,$2,'large','application/octet-stream',17000000,$3)",[ACCOUNT,NOTE,ACCOUNT+"/large"]);
     await expect(db.query("SELECT public.memoflow_export_v2()")).rejects.toThrow("MF_TOO_LARGE");
+  });
+});
+
+describe("version 2 transactional vault restore",()=>{
+  const transfer="dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  async function payload() {
+    const b=await snapshot();
+    const entry=String(b.tables.vault_entries[0].id);
+    return {...b,version:2,vaultPackages:[{transferId:transfer,vaultEntryId:entry,size:100,sha256:"a".repeat(64),createdAt:"2026-11-29T00:00:00Z"}]};
+  }
+  async function stage(size=100) {
+    await db.exec("RESET ROLE");
+    await db.query("INSERT INTO storage.objects(id,name,bucket_id,metadata) VALUES(gen_random_uuid(),$1,'vault-attachment-packages',jsonb_build_object('size',$2::integer))",[ACCOUNT+"/"+transfer+".mfa",size]);
+    await asUser();
+  }
+  async function runV2(b:unknown,id=ACCOUNT) {
+    return (await db.query<{data:{inserted:number;skipped:number}}>("SELECT public.memoflow_restore_v2($1::jsonb,$2::uuid) AS data",[JSON.stringify(b),id])).rows[0].data;
+  }
+  test("restores linked entry and reference together; retries insert nothing",async()=>{
+    const b=await payload();
+    await stage();
+    await db.query("DELETE FROM public.vault_entries");
+    const first=await runV2(b);
+    expect(first.inserted).toBe(2);
+    expect((await runV2(b)).inserted).toBe(0);
+    expect((await db.query("SELECT transfer_id FROM public.vault_attachment_references")).rows).toEqual([{transfer_id:transfer}]);
+  });
+  test("missing or wrong-size storage rolls back ordinary row restoration",async()=>{
+    const b=await payload();
+    await db.query("DELETE FROM public.notes");
+    await expect(runV2(b)).rejects.toThrow("MF_VAULT_PACKAGE_MISSING");
+    expect((await db.query("SELECT id FROM public.notes")).rows).toHaveLength(0);
+    await stage(99);
+    await expect(runV2(b)).rejects.toThrow("MF_VAULT_PACKAGE_MISSING");
+    expect((await db.query("SELECT id FROM public.notes")).rows).toHaveLength(0);
+  });
+  test("changed existing vault ciphertext and conflicting references are rejected",async()=>{
+    const b=await payload();await stage();
+    const original=b.tables.vault_entries[0].password_ct;
+    await db.query("UPDATE public.vault_entries SET password_ct='changed'");
+    await expect(runV2(b)).rejects.toThrow("MF_VAULT_PACKAGE_ENTRY_CONFLICT");
+    await db.query("UPDATE public.vault_entries SET password_ct=$1",[original]);
+    await runV2(b);
+    const bad=structuredClone(b);bad.vaultPackages[0].sha256="b".repeat(64);
+    await expect(runV2(bad)).rejects.toThrow("MF_VAULT_PACKAGE_CONFLICT");
+    const duplicate=structuredClone(b);duplicate.vaultPackages.push(duplicate.vaultPackages[0]);
+    await expect(runV2(duplicate)).rejects.toThrow("MF_INVALID_PACKAGE");
+  });
+  test("foreign or anonymous caller cannot restore references",async()=>{
+    const b=await payload();await stage();
+    await asUser(OTHER);
+    await expect(runV2(b,OTHER)).rejects.toThrow("MF_INVALID_BACKUP");
+    await expect(runV2(b)).rejects.toThrow("MF_ACCOUNT_CHANGED");
+    await db.exec("RESET ROLE; SET ROLE anon");
+    await expect(runV2(b)).rejects.toThrow("permission denied");
   });
 });
