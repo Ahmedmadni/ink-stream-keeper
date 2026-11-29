@@ -726,7 +726,7 @@ export function NotebookWorkspace({
             </button>
             <span className="text-xs text-muted-foreground">{penSettingsOpen?"الإعدادات الكاملة":"عرض مختصر"}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="خصائص القلم الأساسية">
+          {penSettingsOpen&&<div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="خصائص القلم الأساسية">
             <label className="flex items-center gap-2">لون القلم
               <input type="color" aria-label="لون قلم الدفتر" value={penColor} onChange={(e) => setPenColor(e.target.value)} />
             </label>
@@ -739,7 +739,7 @@ export function NotebookWorkspace({
               <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} />
               تنعيم المسارات الجديدة
             </label>
-          </div>
+          </div>}
           <div id="notebook-pen-settings" hidden={!penSettingsOpen} className={penSettingsOpen?"space-y-2":"hidden"}>
           {preferenceScope && <PenFavorites key={preferenceScope} scope={preferenceScope}
             value={{color:penColor,width:penWidth,brush:penBrush??"solid",smooth,stabilization,pressureEnabled,sensitivity}}
@@ -1111,7 +1111,7 @@ export function NotebookWorkspace({
         }}/>}
       <nav className="rounded-2xl border border-border bg-card/95 p-2 shadow-sm"
         aria-label="شريط صفحات المذكرة">
-        {!focusMode && group === "draw" && <div className="mb-2 flex gap-1 overflow-x-auto border-b border-border pb-2" role="group" aria-label="أدوات القلم السريعة">
+        {!focusMode && group === "draw" && <div className="mb-2 flex min-w-0 items-center gap-1 overflow-x-auto border-b border-border pb-2 [&>button]:min-w-11 [&>button]:shrink-0" role="group" aria-label="أدوات القلم السريعة">
           {transformSession ? <>
             <button type="button" className={controlCls(true)} aria-label="تطبيق التحويل السريع" disabled={transformDragging || !transformPreview?.changed || !!transformPreview.error}
               onClick={() => { if (transformPreview) applyTransform(transformPreview); }}><Check className="size-4"/>تطبيق</button>
@@ -1119,15 +1119,21 @@ export function NotebookWorkspace({
             {transformPreview?.error && <span role="status" className="self-center px-2 text-xs text-destructive">معاينة غير صالحة</span>}
           </> : <>
           {inkMode !== "nodes" && <>
-            <button type="button" className={controlCls(inkMode === "pen")} aria-label="القلم السريع" onClick={() => { finish(); setInkMode("pen"); }}><PenLine className="size-4"/></button>
-            <button type="button" className={controlCls(inkMode === "eraser")} aria-label="الممحاة السريعة" onClick={() => { finish(); setInkMode("eraser"); }}><Eraser className="size-4"/></button>
+            <button type="button" className={controlCls(inkMode === "pen")} aria-label="القلم السريع" title="القلم" aria-pressed={inkMode==="pen"} onClick={() => { finish(); setInkMode("pen"); }}><PenLine className="size-4"/></button>
+            <button type="button" className={controlCls(inkMode==="highlighter")} aria-label="المظلل السريع" title="المظلل" aria-pressed={inkMode==="highlighter"} onClick={()=>{finish();setInkMode("highlighter");}}><Highlighter className="size-4"/></button>
+            <button type="button" className={controlCls(inkMode === "eraser")} aria-label="الممحاة السريعة" title="الممحاة" aria-pressed={inkMode==="eraser"} onClick={() => { finish(); setInkMode("eraser"); }}><Eraser className="size-4"/></button>
           </>}
           {inkMode === "eraser" && <select aria-label="نوع الممحاة السريعة" value={eraserKind}
             onChange={(e) => { finish(); setEraserKind(e.target.value as EraserKind); }}
             className="min-h-11 shrink-0 rounded-xl border border-border bg-background px-2 text-xs">
             <option value="segment">مسح جزء</option><option value="stroke">مسار كامل</option>
           </select>}
-          {inkMode !== "nodes" && <button type="button" className={controlCls(inkMode === "select")} aria-label="التحديد السريع" onClick={() => { finish(); setInkMode("select"); }}><MousePointer2 className="size-4"/></button>}
+          {inkMode !== "nodes" && <button type="button" className={controlCls(inkMode === "select")} aria-label="التحديد السريع" title="التحديد والتحريك" aria-pressed={inkMode==="select"} onClick={() => { finish(); setInkMode("select"); }}><MousePointer2 className="size-4"/></button>}
+          {!penSettingsOpen&&inkMode!=="nodes"&&<div className="flex shrink-0 items-center gap-1 border-s border-border ps-2" role="group" aria-label="خصائص القلم الأساسية">
+            <input type="color" aria-label="لون قلم الدفتر" title="لون القلم" value={penColor} onChange={e=>{finish();setPenColor(e.target.value);}} className="size-11 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"/>
+            <label className="flex shrink-0 items-center gap-1 text-xs"><span className="sr-only">السمك</span><input type="range" aria-label="سمك قلم الدفتر" title="سمك القلم" min={1} max={10} value={penWidth} onChange={e=>{finish();setPenWidth(Number(e.target.value));}} className="w-20 accent-primary"/><output className="w-5 text-center tabular-nums">{penWidth}</output></label>
+            <button type="button" aria-label="تنعيم المسارات الجديدة" title="تنعيم المسارات الجديدة" aria-pressed={smooth} className={controlCls(smooth)+" min-w-11 shrink-0"} onClick={()=>{finish();setSmooth(v=>!v);}}><Waypoints className="size-4"/></button>
+          </div>}
           {inkMode === "nodes" && selectedStroke && <>
             <button type="button" className={controlCls(false)} aria-label="إضافة نقطة سريعة" title="إضافة نقطة للمسار"
               disabled={!canInsertInkPoint(selectedStroke, insertionAfter)} onClick={() => insertNode(insertionAfter)}><Plus className="size-4"/></button>

@@ -27,6 +27,18 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   assert.ok(await page.getByRole("button",{name:"قلم",exact:true}).isVisible());
   assert.ok(await page.getByLabel("لون قلم الدفتر",{exact:true}).isVisible());
   assert.equal(await page.getByLabel("سمك قلم الدفتر",{exact:true}).inputValue(),initialWidth);
+  const quickTools=page.getByRole("group",{name:"أدوات القلم السريعة",exact:true});
+  assert.equal(await quickTools.getByLabel("لون قلم الدفتر",{exact:true}).count(),1);
+  assert.equal(await page.getByLabel("لون قلم الدفتر",{exact:true}).count(),1);
+  await quickTools.getByRole("button",{name:"المظلل السريع",exact:true}).click();
+  assert.equal(await page.getByRole("button",{name:"مظلل",exact:true}).getAttribute("aria-pressed"),"true");
+  assert.equal(await quickTools.getByRole("button",{name:"المظلل السريع",exact:true}).getAttribute("aria-pressed"),"true");
+  await quickTools.getByRole("button",{name:"القلم السريع",exact:true}).click();
+  const quickWidth=quickTools.getByLabel("سمك قلم الدفتر",{exact:true});
+  await quickWidth.focus();await page.keyboard.press("End");
+  assert.equal(await quickWidth.inputValue(),"10");
+  await quickWidth.fill(initialWidth);
+  assert.equal(await quickWidth.inputValue(),initialWidth);
   await page.getByRole("button",{name:"ممحاة",exact:true}).click();
   assert.ok(await page.getByLabel("عرض ممحاة المسارات",{exact:true}).isVisible());
   await page.getByRole("button",{name:"قلم",exact:true}).click();
