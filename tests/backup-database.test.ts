@@ -600,6 +600,17 @@ describe("version 2 transactional vault restore",()=>{
     const duplicate=structuredClone(b);duplicate.vaultPackages.push(duplicate.vaultPackages[0]);
     await expect(runV2(duplicate)).rejects.toThrow("MF_INVALID_PACKAGE");
   });
+  test("rejects a linked backup if any existing encrypted metadata differs even with the same password ciphertext",async()=>{
+    const b=await payload();await stage();
+    for(const field of ["label","username","url","notes"] as const) {
+      const changed=structuredClone(b);
+      changed.tables.vault_entries[0][field]="different-ciphertext";
+      await expect(runV2(changed)).rejects.toThrow("MF_VAULT_PACKAGE_ENTRY_CONFLICT");
+      expect((await db.query("SELECT transfer_id FROM public.vault_attachment_references")).rows).toHaveLength(0);
+    }
+    await runV2(b);
+    expect((await db.query("SELECT transfer_id FROM public.vault_attachment_references")).rows).toHaveLength(1);
+  });
   test("foreign or anonymous caller cannot restore references",async()=>{
     const b=await payload();await stage();
     await asUser(OTHER);
