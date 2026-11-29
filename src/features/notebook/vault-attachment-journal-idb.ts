@@ -1,4 +1,5 @@
-import type { DiscoverableAttachmentJournal, JournalRecord } from "./vault-attachment-journal";
+import type { JournalRecord } from "./vault-attachment-journal";
+import type { CleanableAttachmentJournal } from "./vault-journal-cleanup";
 
 const DB = "memoflow-vault-attachment-journal";
 const STORE = "prepared";
@@ -32,9 +33,29 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
     } catch (error) { db.close(); reject(error); }
   });
 }
-export const browserAttachmentJournal: DiscoverableAttachmentJournal = {
+export const browserAttachmentJournal: CleanableAttachmentJournal = {
   async add(record) { await transact("readwrite", store => store.add(record)); },
   async get(id) { return transact<JournalRecord | undefined>("readonly", store => store.get(id)); },
+  async removeIfUnchanged(expected) {
+    const db=await openDB();
+    return new Promise<boolean>((resolve,reject)=>{
+      try{
+        const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);
+        let removed=false;
+        const req=store.get(expected.id);
+        req.onsuccess=()=>{
+          const current=req.result as JournalRecord|undefined;
+          if(current&&current.version===expected.version&&current.userId===expected.userId&&current.transferId===expected.transferId&&
+            current.id===expected.id&&current.iv===expected.iv&&current.ct===expected.ct&&current.body instanceof Blob&&
+            current.body.size===expected.body.size&&current.body.type===expected.body.type){
+            store.delete(expected.id);removed=true;
+          }
+        };
+        tx.oncomplete=()=>{db.close();resolve(removed);};
+        tx.onabort=()=>{db.close();reject(tx.error??Error("Local cleanup failed"));};
+      }catch(error){db.close();reject(error);}
+    });
+  },
   async listKeys(prefix) {
     if (!/^[0-9a-f-]{36}[/]$/.test(prefix)) throw new Error("Invalid journal account prefix");
     const range = IDBKeyRange.bound(prefix, prefix.slice(0, -1) + "0", false, true);
