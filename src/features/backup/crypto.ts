@@ -9,8 +9,9 @@ import {
   type Backup,
 } from "./format";
 
-const ITERATIONS = 600_000;
 import { validateBackupV2, type BackupV2 } from "./vault-backup-v2";
+
+const ITERATIONS = 600_000;
 
 const aad = (version: 1 | 2) => new TextEncoder().encode(`MemoFlow backup|v${version}|PBKDF2-SHA256:600000|AES-256-GCM`);
 const envelope = z
@@ -87,7 +88,7 @@ async function decryptPayload(text: string, password: string, acceptedVersion?: 
   try {
     plain = new Uint8Array(
       await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv, additionalData: AAD, tagLength: 128 },
+        { name: "AES-GCM", iv, additionalData: aad(value.version), tagLength: 128 },
         await key(password, salt),
         decode64(value.ciphertext, MAX_PLAIN_BYTES + 16),
       ),
