@@ -130,6 +130,7 @@ export function NotebookWorkspace({
   const [smooth, setSmooth] = useState(true);
   const [stabilization, setStabilization] = useState(0);
   const [focusMode, setFocusMode] = useState(true);
+  const [penSettingsOpen,setPenSettingsOpen]=useState(true);
   const [pagePreviews, setPagePreviews] = useState(false);
   const [live, setLive] = useState<InkStroke | null>(null);
   const liveRef = useRef<InkStroke | null>(null);
@@ -697,11 +698,11 @@ export function NotebookWorkspace({
       </header>
 
       {!focusMode && group === "draw" && (
-        <div className="max-h-64 space-y-2 overflow-y-auto rounded-2xl border border-border bg-card p-3">
+        <div className="max-h-64 space-y-2 overflow-y-auto rounded-2xl border border-border bg-card p-3" data-pen-panel>
           {activeTransform ? <InkTransformPanel source={activeTransform.source} ids={activeTransform.ids} aspect={aspect}
             remainingBytes={activeTransform.remainingBytes} draft={transformDraft} onDraft={setTransformDraft} dragging={transformDragging}
             onPreview={handleTransformPreview} onApply={applyTransform} onCancel={cancelTransform}/> : <>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="أدوات الرسم">
+          <div className={"flex gap-2 "+(penSettingsOpen?"flex-wrap":"overflow-x-auto [&>button]:shrink-0")} role="group" aria-label="أدوات الرسم">
             <button type="button" className={controlCls(false)} aria-label="تحسين الخط والتعرف العربي"
               onClick={() => { finish(); setRecognitionSource({ page: bookRef.current!.pages[index], selection: new Set(selection) }); }}>
               <ScanText className="size-4"/>تعرف عربي · تجريبي
@@ -719,6 +720,27 @@ export function NotebookWorkspace({
             <button type="button" className={controlCls(false)} aria-label="إعادة الرسم"
               disabled={!history.current.canRedo(page.id)} onClick={() => historyStep(true)}><Redo2 className="size-4"/>إعادة</button>
           </div>
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenSettingsOpen(v=>!v);}}>
+              <Brush className="size-4" aria-hidden="true"/>{penSettingsOpen?"طي إعدادات القلم":"إعدادات القلم"}
+            </button>
+            <span className="text-xs text-muted-foreground">{penSettingsOpen?"الإعدادات الكاملة":"عرض مختصر"}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="خصائص القلم الأساسية">
+            <label className="flex items-center gap-2">لون القلم
+              <input type="color" aria-label="لون قلم الدفتر" value={penColor} onChange={(e) => setPenColor(e.target.value)} />
+            </label>
+            <label className="flex min-w-0 items-center gap-2">السمك
+              <input type="range" className="w-24 max-w-full accent-primary" aria-label="سمك قلم الدفتر" min={1} max={10} value={penWidth}
+                onChange={(e) => setPenWidth(Number(e.target.value))} />
+              <span>{penWidth}</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} />
+              تنعيم المسارات الجديدة
+            </label>
+          </div>
+          <div id="notebook-pen-settings" hidden={!penSettingsOpen} className={penSettingsOpen?"space-y-2":"hidden"}>
           {preferenceScope && <PenFavorites key={preferenceScope} scope={preferenceScope}
             value={{color:penColor,width:penWidth,brush:penBrush??"solid",smooth,stabilization,pressureEnabled,sensitivity}}
             onUse={(pen)=>{finish();setInkMode("pen");setPenColor(pen.color);setPenWidth(pen.width);setPenBrush(pen.brush==="solid"?undefined:pen.brush);
@@ -743,20 +765,6 @@ export function NotebookWorkspace({
             </div>
           </div>
           <p className="text-xs text-muted-foreground">قلم الرصاص بخامة حبيبية ثابتة على الورق. التنعيم يحسن المسار، ولا يتعرف على الحروف. الإعدادات للرسم الجديد.</p>
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <label className="flex items-center gap-2">لون القلم
-              <input type="color" aria-label="لون قلم الدفتر" value={penColor} onChange={(e) => setPenColor(e.target.value)} />
-            </label>
-            <label className="flex items-center gap-2">السمك
-              <input type="range" aria-label="سمك قلم الدفتر" min={1} max={10} value={penWidth}
-                onChange={(e) => setPenWidth(Number(e.target.value))} />
-              <span>{penWidth}</span>
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} />
-              تنعيم المسارات الجديدة
-            </label>
-          </div>
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-2 text-sm">
             <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={penOnly}
               aria-label="الكتابة بالقلم فقط" onChange={(e) => setPenOnly(e.target.checked)} />القلم فقط · اللمس للتمرير</label>
@@ -767,10 +775,6 @@ export function NotebookWorkspace({
                 disabled={!pressureEnabled} onChange={(e) => setSensitivity(Number(e.target.value))} />
               <output>{sensitivity.toFixed(1)}</output>
             </label>
-            {inkMode === "eraser" && <label className="flex items-center gap-2">عرض الممحاة
-              <input type="range" aria-label="عرض ممحاة المسارات" min={6} max={60} value={eraserWidth}
-                onChange={(e) => setEraserWidth(Number(e.target.value))}/>
-            </label>}
           </div>
           <div className="flex flex-wrap gap-2" role="group" aria-label="إعدادات استجابة الضغط">
             {([{ value: .6, label: "ضغط خفيف" }, { value: 1, label: "ضغط متوازن" }, { value: 1.4, label: "ضغط قوي" }]).map(({ value, label }) => (
@@ -779,7 +783,9 @@ export function NotebookWorkspace({
             ))}
           </div>
           <PenResponsePreview response={sensitivity} width={penWidth} color={penColor} enabled={pressureEnabled} brush={penBrush}/>
+          </div>
           {inkMode === "eraser" && <div className="space-y-2 rounded-xl bg-secondary/50 p-3">
+            <label className="flex flex-wrap items-center gap-2 text-sm">عرض الممحاة<input type="range" aria-label="عرض ممحاة المسارات" min={6} max={60} value={eraserWidth} onChange={(e)=>setEraserWidth(Number(e.target.value))}/></label>
             <div className="flex flex-wrap gap-2" role="group" aria-label="نوع ممحاة الحبر">
               <button type="button" aria-label="مسح جزء من المسار" aria-pressed={eraserKind === "segment"}
                 className={controlCls(eraserKind === "segment")} onClick={() => { finish(); setEraserKind("segment"); }}>جزء من المسار</button>
@@ -804,11 +810,11 @@ export function NotebookWorkspace({
             onInsert={insertNode}
             onDelete={removeNode}
             onReset={() => { applySelectedEdit(resetInkGeometry); }} onDone={() => { finish(); setInkMode("select"); }}/>}
-          <p className="text-xs leading-6 text-muted-foreground">
+          {penSettingsOpen&&<p className="text-xs leading-6 text-muted-foreground">
             عند تركيز مساحة الرسم: P قلم، E ممحاة، V تحديد، H مظلل.
             الضغط يعمل مع الأقلام التي ترسل بيانات ضغط. اختر للممحاة مسح مقطع أو ضربة كاملة، وكلاهما قابل للتراجع.
             للتحديد اسحب إطارًا حول الرسم، ثم اسحب أي خط محدد لتحريكه. تنعيم المسار لا يتعرف على الحروف العربية.
-          </p>
+          </p>}
           </>}
         </div>
       )}
