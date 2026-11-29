@@ -1,0 +1,5 @@
+# Vault attachment phase 5 — local encrypted transfer journal
+
+Persist the immutable prepared ciphertext before upload in an IndexedDB transaction (add only, no overwrite). Account and transfer IDs remain visible for lookup; note ID and source revision are authenticated and encrypted using the vault key. Resume reads the same ciphertext, checks session and caller-supplied source revision before/after verified upload, and never deletes the source. Duplicate inserts fail closed. No success flag is trusted without re-verifying remote bytes.
+
+The unit tests use a cloned in-memory port; actual browser IndexedDB restart/quota tests and source revision integration remain required. Browser storage may be evicted; the original remains safe. No UI is enabled, no permanent journal removal or discovery is implemented, and no server transaction/backup integration is provided. Source revision checks are not an atomic archive authorization. The next stage must implement account-bound discovery, authoritative attachment inventory/revision validation, backup coverage and browser testing before UI activation.
