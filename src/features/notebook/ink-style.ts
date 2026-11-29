@@ -11,7 +11,7 @@ export type InkStylePreview={source:InkStroke[];strokes:InkStroke[];changed:bool
  * intact. Preflight the complete selection before returning any replacement. */
 export function styleInk(source:InkStroke[],ids:Set<string>,input:InkStylePatch,aspect=1,remainingBytes=MAX_NOTEBOOK_BYTES):InkStroke[]{
   const parsed=schema.safeParse(input);
-  if(!parsed.success)throw Error("اختر لونًا صحيحًا وسمكًا وخامة واستجابة ضغط ضمن الحدود المدعومة.");
+  if(!parsed.success)throw Error("اختر لونًا صحيحًا وسمكًا بين 1 و40 وخامة واستجابة ضغط ضمن الحدود المدعومة.");
   const patch=parsed.data;
   if(!Number.isFinite(aspect)||aspect<=0||!Number.isFinite(remainingBytes)||remainingBytes<0)throw Error("أبعاد المعاينة أو مساحة الحفظ غير صالحة.");
   const selected=source.filter(s=>ids.has(s.id));
