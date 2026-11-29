@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseBackup, MAX_ATTACHMENT_BYTES, MAX_ROWS, type Backup } from "./format";
+import { parseBackup, validateFiles, MAX_ATTACHMENT_BYTES, MAX_ROWS, type Backup } from "./format";
 import { MAX_VAULT_PACKAGE_BYTES } from "../notebook/vault-attachment-format";
 import { collectVaultPackageBackup, validateVaultPackageBackup, type VaultPackageBackupFile, type VaultPackageBackupPort } from "./vault-packages";
 
@@ -45,17 +45,19 @@ const refs=(links:VaultBackupLink[])=>links.map(({transferId,size,sha256})=>({tr
 export async function composeBackupV2(snapshot:unknown, ordinary:Backup, port:VaultPackageBackupPort):Promise<BackupV2> {
   const {base,links}=parseSnapshotV2(snapshot,ordinary.accountId);
   const valid=parseBackup(ordinary);
+  await validateFiles(valid);
   if(JSON.stringify(base.tables)!==JSON.stringify(valid.tables)||base.createdAt!==valid.createdAt)
     throw Error("Ordinary backup and package snapshot differ");
   const vaultFiles=await collectVaultPackageBackup(valid.accountId,refs(links),valid.files.reduce((n,f)=>n+f.size,0),port);
   return {...valid,version:2,vaultPackages:links,vaultFiles};
 }
 export async function validateBackupV2(input:BackupV2, expectedAccount:string) {
+  if (!input || typeof input !== "object" || !Array.isArray(input.vaultFiles) || input.vaultFiles.length > 1000)
+    throw Error("Invalid vault backup files");
   const {version,vaultPackages,vaultFiles,...ordinary}=input;
   if(version!==2)throw Error("Unsupported backup version");
   const base=parseBackup({...ordinary,version:1});
   const parsed=parseSnapshotV2({version,accountId:base.accountId,createdAt:base.createdAt,tables:base.tables,vaultPackages},expectedAccount);
-  const {validateFiles}=await import("./format");
   await validateFiles(base);
   await validateVaultPackageBackup(refs(parsed.links),vaultFiles,base.files.reduce((n,f)=>n+f.size,0));
   return {...base,version:2 as const,vaultPackages:parsed.links,vaultFiles};
