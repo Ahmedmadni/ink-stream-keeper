@@ -7,7 +7,7 @@ import {
 } from "@/services/native-backup";
 import { callUntypedRpc } from "./rpc";
 import { createBackupPort } from "./supabase-port";
-import { exportBackup } from "./service";
+import { exportVersionedBackup } from "./versioned-service";
 
 export type AutomaticBackupResult =
   | { state: "unsupported" | "not-configured" | "disabled" | "not-due" | "backend-unavailable" }
@@ -45,7 +45,7 @@ export async function runAutomaticBackup(
   let password = await nativeBackup.password(accountId);
   try {
     const port = createBackupPort(accountId, () => true);
-    const contents = await exportBackup(port, accountId, password);
+    const contents = await exportVersionedBackup(port, accountId, password);
     assertNoUnsavedDrafts(accountId);
     const result = await nativeBackup.save(accountId, contents, automaticBackupName());
     return { state: "saved", result };

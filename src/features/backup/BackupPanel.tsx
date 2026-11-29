@@ -22,7 +22,8 @@ import {
 } from "@/components/ui/dialog";
 import { callUntypedRpc } from "./rpc";
 import { backupError, createBackupPort } from "./supabase-port";
-import { exportBackup, previewBackup, restoreBackup } from "./service";
+import { exportVersionedBackup, previewVersionedBackup, restoreVersionedBackup } from "./versioned-service";
+import type { BackupV2 } from "./vault-backup-v2";
 import { MAX_FILE_BYTES, type Backup } from "./format";
 import { nativeBackup, type NativeBackupStatus } from "@/services/native-backup";
 import { assertNoUnsavedDrafts } from "./automatic";
@@ -47,7 +48,7 @@ function AccountBackup({ accountId }: { accountId: string }) {
   const [repeat, setRepeat] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [download, setDownload] = useState<File | null>(null);
-  const [preview, setPreview] = useState<Backup | null>(null);
+  const [preview, setPreview] = useState<Backup | BackupV2 | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -154,7 +155,7 @@ function AccountBackup({ accountId }: { accountId: string }) {
       assertNoUnsavedDrafts(accountId);
       setPreview(null);
       setDownload(null);
-      const contents = await exportBackup(port, accountId, password);
+      const contents = await exportVersionedBackup(port, accountId, password);
       assertNoUnsavedDrafts(accountId);
       if (!active()) return;
       const stamp = new Date()
@@ -402,7 +403,7 @@ function AccountBackup({ accountId }: { accountId: string }) {
                   if (!file || file.size > MAX_FILE_BYTES)
                     throw new Error("اختر ملفًا لا يزيد عن 70 ميجابايت.");
                   await port.assertAccount();
-                  const data = await previewBackup(await file.text(), password, accountId);
+                  const data = await previewVersionedBackup(await file.text(), password, accountId);
                   await port.assertAccount();
                   if (active()) {
                     setPreview(data);
@@ -462,6 +463,7 @@ function AccountBackup({ accountId }: { accountId: string }) {
                   ["المهام", preview.tables.tasks.length],
                   ["حسابات الخزنة", preview.tables.vault_entries.length],
                   ["المرفقات", preview.files.length],
+                  ...(preview.version === 2 ? [["حزم الخزنة المشفرة", preview.vaultFiles.length]] : []),
                 ].map(([label, count]) => (
                   <div key={label} className="rounded-2xl bg-secondary p-3">
                     <dt className="text-sm text-muted-foreground">{label}</dt>
@@ -489,7 +491,7 @@ function AccountBackup({ accountId }: { accountId: string }) {
                 onClick={() =>
                   run(async (port, active) => {
                     lockVault();
-                    const result = await restoreBackup(port, preview);
+                    const result = await restoreVersionedBackup(port, preview, accountId);
                     if (!active()) return;
                     await qc.invalidateQueries();
                     setPreview(null);

@@ -136,6 +136,8 @@ const snapshot = { version: 1, accountId: user.id, createdAt: note.created_at, t
         return route.fulfill({ json: parsed.pathname.endsWith("/user") ? activeUser : session });
       if (parsed.pathname.includes("/rpc/")) {
         const rpc = parsed.pathname.split("/").pop();
+        if (rpc === "memoflow_backup_v2_ready")
+          return route.fulfill({status:404,json:{code:"PGRST202",message:"Could not find the function"}});
         if (rpc === "memoflow_backup_tables_v1")
           return route.fulfill(
             backendReady
