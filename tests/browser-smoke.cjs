@@ -176,6 +176,25 @@ const vaultEntries = [
   },
 ];
 let allowNoteCopy = false;
+let linkedReady=false, linkedCopy=null, linkedBytes=null, linkedUploads=0, linkedCommits=0;
+// Two real PDF pages with different solid rectangles. No font or external asset dependency.
+function fixturePdf(){
+  const stream=(data)=>"<< /Length "+Buffer.byteLength(data)+" >>\nstream\n"+data+"\nendstream";
+  const objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 5 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 6 0 R >>",
+    stream("1 0 0 rg 10 10 80 80 re f"),stream("0 0 1 rg 10 10 80 80 re f")];
+  let data="%PDF-1.4\n",offsets=[0];
+  objects.forEach((o,i)=>{offsets.push(Buffer.byteLength(data));data+=(i+1)+" 0 obj\n"+o+"\nendobj\n";});
+  const offset=Buffer.byteLength(data);
+  data+="xref\n0 7\n0000000000 65535 f \n"+offsets.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n"+offset+"\n%%EOF\n";
+  return Buffer.from(data);
+}
+function fixtureWav(){
+  const b=Buffer.alloc(44+16000);b.write("RIFF",0);b.writeUInt32LE(b.length-8,4);b.write("WAVEfmt ",8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(8000,24);b.writeUInt32LE(16000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write("data",36);b.writeUInt32LE(16000,40);return b;
+}
+const sourceFiles=[{name:"protected-fixture.pdf",mime:"application/pdf",bytes:fixturePdf()},{name:"protected-fixture.wav",mime:"audio/wav",bytes:fixtureWav()},{name:"protected-fixture.txt",mime:"text/plain",bytes:Buffer.from("نص مرفق محمي")}].map((f,i)=>({...f,id:"55555555-5555-4555-8555-55555555555"+i,path:user.id+"/"+notes[0].id+"/"+f.name}));
+const attachmentRows=sourceFiles.map(f=>({id:f.id,user_id:user.id,note_id:notes[0].id,name:f.name,mime_type:f.mime,size_bytes:f.bytes.length,storage_path:f.path,created_at:notes[0].created_at}));
 let failVaultPinWrite = false;
 const vaultPinWrites = [];
 
@@ -241,7 +260,43 @@ const vaultPinWrites = [];
       if (u.pathname.startsWith("/auth/v1/"))
         return route.fulfill({ json: u.pathname.endsWith("/user") ? user : session });
       if (u.pathname.endsWith("/rpc/memoflow_linked_copy_ready"))
-        return route.fulfill({ status: 404, json: { code: "PGRST202", message: "Could not find the function" } });
+        return route.fulfill(linkedReady?{json:true}:{status:404,json:{code:"PGRST202",message:"Could not find the function"}});
+      if(u.pathname.endsWith("/rpc/memoflow_read_linked_note_copy")){
+        const args=req.postDataJSON();assert.equal(args.expected_account,user.id);
+        return route.fulfill({json:linkedCopy?.reference.transferId===args.transfer?linkedCopy:null});
+      }
+      if(u.pathname.endsWith("/rpc/memoflow_commit_linked_note_copy")){
+        const args=req.postDataJSON();assert.equal(args.expected_account,user.id);assert.equal(args.entry_payload.id,args.link.transferId);
+        assert.equal(args.entry_payload.user_id,user.id);assert.ok(linkedBytes);
+        assert.equal(args.link.size,linkedBytes.length);
+        assert.equal(args.link.sha256,require("node:crypto").createHash("sha256").update(linkedBytes).digest("hex"));
+        assert(!args.entry_payload.notes.includes("أفكار الأسبوع"));
+        assert(!args.entry_payload.notes.includes("protected-fixture"));
+        assert.equal(linkedCopy,null);linkedCommits++;
+        linkedCopy={row:args.entry_payload,reference:args.link};
+        vaultEntries.push({...args.entry_payload,category_id:null,created_at:args.link.createdAt,updated_at:args.link.createdAt});
+        return route.fulfill({json:linkedCopy});
+      }
+      if(u.pathname.includes("/vault-attachment-packages/")){
+        const path=decodeURIComponent(u.pathname);assert.ok(path.includes("/"+user.id+"/"));
+        if(req.method()==="POST"){
+          assert.equal(linkedBytes,null);assert.notEqual(req.headers()["x-upsert"],"true");
+          const raw=req.postDataBuffer(),contentType=req.headers()["content-type"]||"";
+          if(contentType.startsWith("multipart/form-data")){
+            const form=await new Response(raw,{headers:{"content-type":contentType}}).formData();
+            const file=[...form.values()].find(v=>typeof v!=="string");assert.ok(file);
+            linkedBytes=Buffer.from(await file.arrayBuffer());
+          }else linkedBytes=Buffer.from(raw);
+          linkedUploads++;assert.equal(linkedBytes.subarray(0,4).toString(),"MFA1");
+          return route.fulfill({json:{Key:path}});
+        }
+        if(!linkedBytes)return route.fulfill({status:404,json:{statusCode:"404",message:"Object not found",error:"Not Found"}});
+        return route.fulfill({body:linkedBytes,contentType:"application/octet-stream"});
+      }
+      if(u.pathname.includes("/note-attachments/")){
+        const file=sourceFiles.find(f=>decodeURIComponent(u.pathname).endsWith("/"+f.path));
+        if(file)return route.fulfill({body:file.bytes,contentType:file.mime});
+      }
       if (u.pathname.startsWith("/rest/v1/")) {
         const table = u.pathname.split("/").pop();
         let result = [];
@@ -260,6 +315,7 @@ const vaultPinWrites = [];
             result = { title: notes[0].title, content: notes[0].content, updated_at: notes[0].updated_at };
           } else result = u.searchParams.has("id") ? notes[0] : notes;
         }
+        if (table === "attachments" && linkedReady) result=attachmentRows;
         if (table === "categories") result = categories;
         if (table === "tasks") {
           if (req.method() === "PATCH") {
@@ -777,6 +833,49 @@ const vaultPinWrites = [];
     await page.getByText("مساحة هادئة لأفكاري الجديدة", { exact: false }).waitFor();
     assert.equal(await page.locator(`[data-notebook-paper] [data-stroke-id="${editedInk.id}"]`).getAttribute("d"), editedInk.path,
       "authenticated vault copy renders the same edited topology after encryption and decryption");
+    // Full copy against the upgraded mocked backend, including genuine PDF and WAV.
+    linkedReady=true;
+    await page.getByRole("navigation",{name:"التنقل الرئيسي"}).getByRole("link",{name:"المذكرات"}).click();
+    await page.getByRole("link",{name:/أفكار الأسبوع/}).click();
+    await page.getByRole("button",{name:"نسخ المذكرة إلى الخزنة"}).click();
+    await page.getByRole("button",{name:"نسخ المذكرة ومرفقاتها",exact:true}).click();
+    await page.getByText("حُفظت نسخة مشفرة وتحققنا من 3 مرفق. الأصل محفوظ.",{exact:true}).waitFor({timeout:30000});
+    assert.equal(linkedUploads,1);assert.equal(linkedCommits,1);
+    await page.getByRole("button",{name:/استئناف أو التحقق من النسخة/}).click();
+    await page.getByText("حُفظت نسخة مشفرة وتحققنا من 3 مرفق. الأصل محفوظ.",{exact:true}).waitFor();
+    assert.equal(linkedUploads,1);assert.equal(linkedCommits,1);
+    await page.getByRole("button",{name:"Close",exact:true}).click();
+    await page.getByRole("navigation",{name:"التنقل الرئيسي"}).getByRole("link",{name:"الخزنة"}).click();
+    const linkedRow=page.locator(".rounded-2xl.bg-card").filter({has:page.getByRole("heading",{name:"مذكرة محمية",exact:true})});
+    await linkedRow.getByRole("button",{name:"عرض المذكرة المحمية",exact:true}).click();
+    await linkedRow.getByRole("button",{name:"عرض المرفقات المحمية",exact:true}).click();
+    const reader=page.getByRole("region",{name:"المرفقات المحمية"});
+    await reader.getByRole("button",{name:/protected-fixture.pdf/}).click();
+    const canvas=reader.locator("canvas");
+    await canvas.waitFor({state:"visible",timeout:30000});
+    const pixel=()=>canvas.evaluate(c=>Array.from(c.getContext("2d").getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data));
+    assert.deepEqual(await pixel(),[255,0,0,255]);
+    await reader.getByRole("button",{name:"التالي",exact:true}).click();
+    await canvas.waitFor({state:"visible"});
+    await page.waitForFunction(()=>{const c=document.querySelector('[aria-label="صفحة PDF 2"]');return c&&c.width>0&&c.getContext("2d").getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data[2]===255;});
+    assert.deepEqual(await pixel(),[0,0,255,255]);
+    await page.screenshot({path:artifacts+"/vault-linked-pdf.png",fullPage:true});
+    await reader.getByRole("button",{name:/protected-fixture.txt/}).click();
+    await reader.getByText("نص مرفق محمي",{exact:true}).waitFor();
+    await reader.getByRole("button",{name:/protected-fixture.wav/}).click();
+    const audio=reader.locator("audio");
+    await audio.waitFor();
+    await page.waitForFunction(()=>{const a=document.querySelector('[aria-label="تشغيل التسجيل المحمي"]');return a&&a.readyState>=1&&a.duration>0;});
+    const blobUrl=await audio.getAttribute("src");
+    assert.ok(blobUrl.startsWith("blob:"));
+    await page.getByRole("button",{name:"قفل",exact:true}).click();
+    await page.getByRole("heading",{name:"فتح الخزنة",exact:true}).waitFor();
+    assert.equal(await reader.count(),0);
+    assert.equal(await page.locator('[aria-label="تشغيل التسجيل المحمي"]').count(),0);
+    assert.equal(await page.evaluate(async url=>{try{await fetch(url);return false;}catch{return true;}},blobUrl),true);
+    await page.getByLabel("رمز الخزنة",{exact:true}).fill("123456");
+    await page.getByRole("heading",{name:"مذكرة محمية",exact:true}).waitFor();
+    assert.equal(await page.getByText("protected-fixture.wav",{exact:false}).count(),0);
     await page.getByRole("button", { name: "حساب جديد", exact: true }).click();
     await page.getByLabel("العنوان", { exact: true }).fill("حساب محفوظ في النموذج");
     await page.getByPlaceholder("••••••••", { exact: true }).fill("Fixture-New-Secret");

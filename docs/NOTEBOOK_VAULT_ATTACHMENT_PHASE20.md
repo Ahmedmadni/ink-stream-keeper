@@ -1,0 +1,3 @@
+# Phase 20 — full linked copy and attachment media browser regression
+
+Extends the real settings/vault browser smoke scenario with an upgraded mocked backend. Copies a saved notebook with a two-page vector PDF, WAV and text attachment; verifies exact package digest and account-linked commit; retries without extra upload/commit. Checks red/blue PDF page canvas pixels, plain text, local audio metadata, vault lock removal and Blob URL revocation. Also serves .mjs worker files with the correct MIME in the native bundle test server. This exercises actual production UI and encryption, but not real hosted Supabase, Android hardware, or forensic memory clearing. No source removal.
