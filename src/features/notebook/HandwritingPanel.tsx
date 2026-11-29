@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { X, ScanText, Download, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import type { NotebookPage } from "./model";
-import { recognitionInput } from "./handwriting";
+import { recognitionInput,recognizedTextPage,recognitionPageFormat,type RecognitionPageFormat } from "./handwriting";
+import { RecognitionPagePreview } from "./RecognitionPagePreview";
 import { recognitionPreview,hasReviewedEdits } from "./handwriting-review";
 
 /** Experimental native recognition. Never auto-replace ink, auto-download a
  * language model, or treat a mocked test candidate as an accuracy measurement. */
 export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
   page: NotebookPage; selection: Set<string>; onClose: () => void;
-  onAddPage: (text: string, font: "ruqaa" | "ibm") => boolean;
+  onAddPage: (text: string, font: "ruqaa" | "ibm",format:RecognitionPageFormat) => boolean;
 }) {
   const [status, setStatus] = useState<"checking" | "unsupported" | "missing" | "ready">("checking");
   const [busy, setBusy] = useState(false);
@@ -20,6 +21,8 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
   const [candidates, setCandidates] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [font, setFont] = useState<"ruqaa" | "ibm">("ruqaa");
+  const [format,setFormat]=useState(()=>recognitionPageFormat(page));
+  const [showPreview,setShowPreview]=useState(false);
   const epoch = useRef(0);
   const [source] = useState(() => {
     try { const input=recognitionInput(page,selection);return {input,preview:recognitionPreview(input),error:""}; }
@@ -126,8 +129,24 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
             <option value="ruqaa">عارف رقعة</option><option value="ibm">IBM Plex Sans Arabic</option>
           </select>
         </label>
+        <div className="grid grid-cols-2 gap-3 rounded-xl border border-border p-3">
+          <label className="space-y-1 text-sm">حجم الخط · {format.fontSize}
+            <input type="range" min={12} max={24} step={1} value={format.fontSize} aria-label="حجم الخط المنسق" onChange={e=>{const n=Number(e.target.value);setFormat(f=>({...f,fontSize:n,lineSpacing:Math.max(f.lineSpacing,n+8)}));}} className="w-full accent-primary"/>
+          </label>
+          <label className="space-y-1 text-sm">تباعد السطور · {format.lineSpacing}
+            <input type="range" min={Math.max(20,format.fontSize+8)} max={56} step={1} value={format.lineSpacing} aria-label="تباعد سطور الخط المنسق" onChange={e=>setFormat(f=>({...f,lineSpacing:Number(e.target.value)}))} className="w-full accent-primary"/>
+          </label>
+          <label className="col-span-2 flex items-center justify-between gap-2 text-sm">ورقة النص المنسق
+            <select aria-label="ورقة النص المنسق" value={format.paper} onChange={e=>setFormat(f=>({...f,paper:e.target.value as RecognitionPageFormat["paper"]}))} className="min-h-11 rounded-lg border border-border bg-background px-2">
+              <option value="source">مثل الصفحة الأصلية</option><option value="lined">مسطرة</option><option value="plain">سادة</option>
+            </select>
+          </label>
+          <button type="button" className="col-span-2 min-h-11 rounded-lg bg-secondary text-sm" onClick={()=>setFormat(recognitionPageFormat(page))}>استعادة إعدادات التنسيق</button>
+        </div>
+        <button type="button" disabled={!text.trim()} aria-expanded={showPreview} onClick={()=>setShowPreview(v=>!v)} className="min-h-11 w-full rounded-xl border border-border text-sm">{showPreview?"إخفاء معاينة الصفحة":"معاينة الصفحة قبل الحفظ"}</button>
+        {showPreview&&text.trim()&&<RecognitionPagePreview page={recognizedTextPage(page,text,font,format)}/>}
         <button type="button" disabled={!text.trim() || busy} onClick={() => {
-          try { if (onAddPage(text, font)) onClose(); else setError("تعذر إضافة الصفحة. تحقق من حد الصفحات ومساحة الحفظ قبل المحاولة مجددًا."); }
+          try { if (onAddPage(text, font,format)) onClose(); else setError("تعذر إضافة الصفحة. تحقق من حد الصفحات ومساحة الحفظ قبل المحاولة مجددًا."); }
           catch (e) { setError(e instanceof Error ? e.message : "تعذر حفظ الصفحة."); }
         }}
           className="min-h-12 w-full rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-50">حفظ صفحة بالنص المنسق</button>
