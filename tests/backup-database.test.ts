@@ -525,3 +525,32 @@ describe("vault package reference registry", () => {
     expect((await snapshot()).tables.vault_entries).toHaveLength(0);
   });
 });
+
+describe("version 2 backup snapshot",()=>{
+  test("includes same-account reference and linked entry while legacy export blocks",async()=>{
+    const transfer="cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const entry=(await db.query<{id:string}>("SELECT id FROM public.vault_entries WHERE user_id=$1",[ACCOUNT])).rows[0].id;
+    await db.exec("RESET ROLE");
+    await db.query("INSERT INTO public.vault_attachment_references(transfer_id,user_id,vault_entry_id,size_bytes,sha256) VALUES($1,$2,$3,100,$4)",[transfer,ACCOUNT,entry,"a".repeat(64)]);
+    await asUser();
+    const v=(await db.query<{data:{version:number;accountId:string;vaultPackages:{transferId:string;vaultEntryId:string;size:number}[];tables:Record<string,unknown[]>}}>("SELECT public.memoflow_export_v2() AS data")).rows[0].data;
+    expect(v.version).toBe(2);expect(v.accountId).toBe(ACCOUNT);
+    expect(v.vaultPackages).toHaveLength(1);
+    expect(v.vaultPackages[0]).toMatchObject({transferId:transfer,vaultEntryId:entry,size:100});
+    expect(v.tables.vault_entries).toHaveLength(1);
+    await expect(snapshot()).rejects.toThrow("MF_VAULT_PACKAGE_BACKUP_V2_REQUIRED");
+    await asUser(OTHER);
+    const other=(await db.query<{data:{vaultPackages:unknown[]}}>("SELECT public.memoflow_export_v2() AS data")).rows[0].data;
+    expect(other.vaultPackages).toEqual([]);
+    await db.exec("RESET ROLE; SET ROLE anon");
+    await expect(db.query("SELECT public.memoflow_export_v2()")).rejects.toThrow("permission denied");
+  });
+  test("v2 snapshot blocks oversized combined attachments",async()=>{
+    const entry=(await db.query<{id:string}>("SELECT id FROM public.vault_entries WHERE user_id=$1",[ACCOUNT])).rows[0].id;
+    await db.exec("RESET ROLE");
+    await db.query("INSERT INTO public.vault_attachment_references(transfer_id,user_id,vault_entry_id,size_bytes,sha256) VALUES(gen_random_uuid(),$1,$2,17000000,$3)",[ACCOUNT,entry,"a".repeat(64)]);
+    await asUser();
+    await db.query("INSERT INTO public.attachments(user_id,note_id,name,mime_type,size_bytes,storage_path) VALUES($1,$2,'large','application/octet-stream',17000000,$3)",[ACCOUNT,NOTE,ACCOUNT+"/large"]);
+    await expect(db.query("SELECT public.memoflow_export_v2()")).rejects.toThrow("MF_TOO_LARGE");
+  });
+});
