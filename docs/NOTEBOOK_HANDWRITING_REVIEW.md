@@ -1,0 +1,3 @@
+# Arabic handwriting review — input preview and review safeguards
+
+Displays the exact captured/visible points sent to the local recognizer with correct page aspect, including stationary dots; reports actual point/stroke counts and available timestamps. Protects reviewed text from accidental candidate switching/re-recognition, deduplicates only exact candidates without changing Arabic marks or numbers, checks response language and model availability, and offers explicit recognition cancellation. Three unit tests. No new recognition engine or claimed accuracy improvement. Real sample acceptance (CER/WER, diverse writers and hardware) remains required. No ink or recognized text telemetry added.

@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { reviewCandidates } from "@/features/notebook/handwriting-review";
 import type { recognitionInput } from "@/features/notebook/handwriting";
 
 type Input = ReturnType<typeof recognitionInput>;
@@ -31,8 +32,8 @@ export const handwriting = {
   async recognize(input: Input) {
     if (!available()) throw new Error("محرك التعرف المحلي غير متاح في هذه النسخة.");
     const result = await deadline(plugin.recognize(input), 30000, "استغرق التعرف وقتًا طويلًا. حدد سطرًا أصغر وحاول مجددًا.", true);
-    if (!Array.isArray(result.candidates)) throw new Error("لم تصل نتيجة صالحة من محرك التعرف.");
-    return result.candidates.filter((value) => typeof value === "string" && value.trim() && value.length <= 5000).slice(0, 5);
+    if(result.language!=="ar")throw new Error("لغة نتيجة التعرف غير متطابقة.");
+    return reviewCandidates(result.candidates);
   },
   async cancel() { if (available()) await plugin.cancel(); },
 };
