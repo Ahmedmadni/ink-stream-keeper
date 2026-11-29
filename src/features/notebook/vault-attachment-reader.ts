@@ -40,12 +40,18 @@ export async function readLinkedAttachments(userId:string,entryId:string,copy:Li
     return files;
   } catch(error) {clearAttachmentBytes(files);throw error;}
 }
-/** No active content (HTML/SVG/PDF), external URLs or MIME sniffing from names. */
-export function attachmentPreviewKind(file:AttachmentInput):"image"|"text"|"unsupported" {
+/** Explicit MIME and signature allowlist. PDF is canvas-only; never embed a document. */
+export function attachmentPreviewKind(file:AttachmentInput):"image"|"text"|"pdf"|"audio"|"unsupported" {
   const b=new Uint8Array(file.bytes);
   const starts=(prefix:number[])=>prefix.every((n,i)=>b[i]===n);
   if(file.mime==="image/png"&&starts([137,80,78,71,13,10,26,10]))return "image";
   if(file.mime==="image/jpeg"&&starts([255,216,255]))return "image";
   if(file.mime==="text/plain"&&b.length<=256*1024)return "text";
+  if(file.mime==="application/pdf"&&starts([37,80,68,70,45]))return "pdf";
+  if(["audio/wav","audio/x-wav","audio/wave"].includes(file.mime)&&starts([82,73,70,70])&&[87,65,86,69].every((v,i)=>b[8+i]===v))return "audio";
+  if(file.mime==="audio/ogg"&&starts([79,103,103,83]))return "audio";
+  if(file.mime==="audio/webm"&&starts([26,69,223,163]))return "audio";
+  if(file.mime==="audio/mpeg"&&(starts([73,68,51])||(b.length>=4&&b[0]===255&&(b[1]&224)===224&&(b[1]&24)!==8&&(b[1]&6)!==0)))return "audio";
+  if(["audio/mp4","audio/m4a","audio/x-m4a"].includes(file.mime)&&b.length>=12&&[102,116,121,112].every((v,i)=>b[4+i]===v))return "audio";
   return "unsupported";
 }

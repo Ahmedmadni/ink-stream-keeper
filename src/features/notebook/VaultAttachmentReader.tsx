@@ -4,6 +4,22 @@ import { createLinkedCopyPorts } from "./linked-note-copy-port";
 import { attachmentPreviewKind, clearAttachmentBytes, readLinkedAttachments } from "./vault-attachment-reader";
 import type { AttachmentInput } from "./vault-attachments";
 import type { LinkedVaultNoteCopy } from "./vault-note";
+import { VaultPdfPreview } from "./VaultPdfPreview";
+
+function AudioPreview({file}:{file:AttachmentInput}) {
+  const ref=useRef<HTMLAudioElement>(null);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    const element=ref.current;
+    if(!element)return;
+    setError(false);
+    const url=URL.createObjectURL(new Blob([file.bytes],{type:file.mime}));
+    element.setAttribute("disableremoteplayback","");
+    element.src=url;
+    return ()=>{element.pause();element.removeAttribute("src");element.load();URL.revokeObjectURL(url);};
+  },[file]);
+  return <><audio ref={ref} controls preload="metadata" controlsList="nodownload noremoteplayback" onError={()=>setError(true)} className="w-full" aria-label="تشغيل التسجيل المحمي"/>{error&&<p role="alert" className="text-sm text-destructive">صيغة الصوت غير مدعومة على هذا الجهاز.</p>}</>;
+}
 
 function RasterPreview({file}:{file:AttachmentInput}) {
   const [url,setUrl]=useState("");
@@ -70,7 +86,7 @@ export function VaultAttachmentReader({copy,entryId,userId}:{copy:LinkedVaultNot
         {files.length===0&&<p className="text-sm text-muted-foreground">لا توجد مرفقات.</p>}
         {files.map(f=><button key={f.id} type="button" aria-pressed={selected===f.id} onClick={()=>setSelected(v=>v===f.id?null:f.id)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-border px-3 text-start text-sm"><span className="min-w-0 break-all">{f.name}</span><span className="shrink-0 text-xs text-muted-foreground">{Math.ceil(f.bytes.byteLength/1024)} KB</span></button>)}
         {file&&<div className="overflow-hidden rounded-xl bg-card p-3">
-          {attachmentPreviewKind(file)==="image"?<RasterPreview key={file.id} file={file}/>:attachmentPreviewKind(file)==="text"?<pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all text-sm">{text}</pre>:<p className="text-sm text-muted-foreground">هذا النوع محفوظ ومشفر، ولا تتوفر معاينته الآمنة داخل الخزنة حاليًا.</p>}
+          {attachmentPreviewKind(file)==="image"?<RasterPreview key={file.id} file={file}/>:attachmentPreviewKind(file)==="pdf"?<VaultPdfPreview key={file.id} file={file}/>:attachmentPreviewKind(file)==="audio"?<AudioPreview key={file.id} file={file}/>:attachmentPreviewKind(file)==="text"?<pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all text-sm">{text}</pre>:<p className="text-sm text-muted-foreground">هذا النوع محفوظ ومشفر، ولا تتوفر معاينته الآمنة داخل الخزنة حاليًا.</p>}
         </div>}
       </>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
