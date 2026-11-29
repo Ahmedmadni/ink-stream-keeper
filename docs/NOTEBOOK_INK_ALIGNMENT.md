@@ -1,0 +1,3 @@
+# Ink group page alignment
+
+Moves the selected ink as a single block to the horizontal/vertical center or a 5% page margin. Uses visible bounds including conservative pressure radius, refuses unsafe output and stale selection, preserves raw samples and eraser domains, and previews the entire ink sheet before applying in a single history step. Three unit tests. Does not detect individual Arabic letters or distribute their strokes: this is deliberate to avoid breaking connected letters and diacritics. Independent branch from tested main, not dependent on pending style PRs. Physical tablet validation remains open.
