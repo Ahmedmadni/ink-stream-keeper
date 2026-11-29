@@ -14,10 +14,11 @@ function AudioPreview({file}:{file:AttachmentInput}) {
     if(!element)return;
     setError(false);
     const url=URL.createObjectURL(new Blob([file.bytes],{type:file.mime}));
+    element.setAttribute("disableremoteplayback","");
     element.src=url;
     return ()=>{element.pause();element.removeAttribute("src");element.load();URL.revokeObjectURL(url);};
   },[file]);
-  return <><audio ref={ref} controls preload="metadata" controlsList="nodownload noremoteplayback" disableRemotePlayback onError={()=>setError(true)} className="w-full" aria-label="تشغيل التسجيل المحمي"/>{error&&<p role="alert" className="text-sm text-destructive">صيغة الصوت غير مدعومة على هذا الجهاز.</p>}</>;
+  return <><audio ref={ref} controls preload="metadata" controlsList="nodownload noremoteplayback" onError={()=>setError(true)} className="w-full" aria-label="تشغيل التسجيل المحمي"/>{error&&<p role="alert" className="text-sm text-destructive">صيغة الصوت غير مدعومة على هذا الجهاز.</p>}</>;
 }
 
 function RasterPreview({file}:{file:AttachmentInput}) {
