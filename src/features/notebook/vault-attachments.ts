@@ -60,6 +60,7 @@ const MAX_MANIFEST_BYTES = 512 * 1024;
 export async function encryptAttachments(
   input: readonly AttachmentInput[], context: AttachmentContext, vaultKey: CryptoKey,
 ): Promise<EncryptedAttachments> {
+  context = { ...context };
   const wrapAad = contextBytes(context, "key");
   requireValid(input.length <= MAX_ATTACHMENT_COUNT);
   requireValid(input.every(f => f.bytes instanceof ArrayBuffer));
@@ -90,6 +91,7 @@ export async function encryptAttachments(
 export async function decryptAttachments(
   pack: EncryptedAttachments, context: AttachmentContext, vaultKey: CryptoKey,
 ): Promise<AttachmentInput[]> {
+  context = { ...context };
   requireValid(pack?.version === 1 && Array.isArray(pack.files) && pack.files.length <= MAX_ATTACHMENT_COUNT);
   const raw = await open(pack.wrappedKey, vaultKey, contextBytes(context, "key"), 32);
   try {
