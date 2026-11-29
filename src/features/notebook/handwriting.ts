@@ -36,10 +36,23 @@ export function recognitionInput(page: NotebookPage, selectedIds: Set<string>) {
     lineHeight: Math.max(20, bounds.height * h / w),
   };
 }
+export type RecognitionPageFormat = { fontSize:number; lineSpacing:number; paper:"source"|"lined"|"plain" };
+export function recognitionPageFormat(source:NotebookPage):RecognitionPageFormat {
+  return {fontSize:source.fontSize??16,lineSpacing:Math.max(source.lineSpacing??32,(source.fontSize??16)+8),paper:"source"};
+}
+export function validateRecognitionFormat(format:RecognitionPageFormat) {
+  if(!Number.isInteger(format.fontSize)||format.fontSize<12||format.fontSize>24||
+    !Number.isInteger(format.lineSpacing)||format.lineSpacing<20||format.lineSpacing>56||
+    format.lineSpacing<format.fontSize+8||!["source","lined","plain"].includes(format.paper))
+    throw Error("إعدادات تنسيق الخط غير صالحة؛ اترك مسافة كافية بين السطور.");
+  return format;
+}
 /** Raw ink stays on its original page. Only reviewed text enters a new page. */
-export function recognizedTextPage(source: NotebookPage, text: string, font: "ruqaa" | "ibm"): NotebookPage {
+export function recognizedTextPage(source: NotebookPage, text: string, font: "ruqaa" | "ibm", format?:RecognitionPageFormat): NotebookPage {
   if (!text.trim() || text.length > 5000) throw new Error("راجع النص قبل إضافته؛ الحد 5000 حرف.");
   const escaped = text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
   const family = font === "ruqaa" ? "Aref Ruqaa" : "IBM Plex Sans Arabic";
-  return { ...createPage(source), html: '<p><span style="font-family: ' + family + '">' + escaped.replace(/\r?\n/g, "<br>") + "</span></p>" };
+  if(font!=="ruqaa"&&font!=="ibm")throw Error("خط غير صالح.");
+  const options=format?validateRecognitionFormat(format):null;
+  return { ...createPage(options?{...source,fontSize:options.fontSize,lineSpacing:options.lineSpacing,paper:options.paper==="source"?source.paper:options.paper}:source), html: '<p><span style="font-family: ' + family + '">' + escaped.replace(/\r?\n/g, "<br>") + "</span></p>" };
 }

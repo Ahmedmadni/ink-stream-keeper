@@ -1095,10 +1095,10 @@ export function NotebookWorkspace({
       </p>}
       {warning && <p role="alert" className="rounded-xl bg-warning/15 p-3 text-sm">{warning}</p>}
       {recognitionSource && <HandwritingPanel page={recognitionSource.page} selection={recognitionSource.selection}
-        onClose={closeRecognition} onAddPage={(text, font) => {
+        onClose={closeRecognition} onAddPage={(text, font,format) => {
           const current = bookRef.current;
           if (!current || current.pages.length >= 36 || !current.pages.some((p) => p.id === recognitionSource.page.id)) return false;
-          const added = recognizedTextPage(recognitionSource.page, text, font);
+          const added = recognizedTextPage(recognitionSource.page, text, font,format);
           if (!commit({ ...current, pages: [...current.pages, added] })) return false;
           setIndex(current.pages.length); setGroup("text"); setSelection(new Set());
           return true;
