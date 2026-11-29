@@ -14,13 +14,16 @@ export function InkStyleDialog({session,onApply,onCancel}:{session:InkStyleSessi
   const [editColor,setEditColor]=useState(false),[editWidth,setEditWidth]=useState(false),[editBrush,setEditBrush]=useState(false);
   const [editRefinement,setEditRefinement]=useState(false),[refinement,setRefinement]=useState(50);
   const canRefine=selected.length>0&&selected.every(canRefineInk);
+  const [editPressure,setEditPressure]=useState(false),[pressure,setPressure]=useState(first?.pressureResponse??1);
+  const canPressure=selected.length>0&&selected.every(s=>s.tool==="pen"&&!!s.pressures?.length);
+  const mixedPressure=selected.some(s=>(s.pressureResponse??1)!==(first?.pressureResponse??1));
   const [applyError,setApplyError]=useState("");
-  useEffect(()=>setApplyError(""),[color,width,brush,editColor,editWidth,editBrush,editRefinement,refinement]);
+  useEffect(()=>setApplyError(""),[color,width,brush,editColor,editWidth,editBrush,editRefinement,refinement,editPressure,pressure]);
   const mixedColor=selected.some(s=>s.color.toLowerCase()!==first?.color.toLowerCase());
   const mixedWidth=selected.some(s=>s.width!==first?.width),mixedBrush=selected.some(s=>s.brush!==first?.brush);
   const preview=useMemo(()=>previewInkStyle(session.source,session.ids,{
-    ...(editColor?{color}:{}),...(editWidth?{width:width.trim()?Number(width):NaN}:{}),...(editBrush?{brush}:{}),...(editRefinement?{refinement:refinement/100}:{}),
-  },session.aspect,session.remainingBytes),[session,color,width,brush,editColor,editWidth,editBrush,editRefinement,refinement]);
+    ...(editColor?{color}:{}),...(editWidth?{width:width.trim()?Number(width):NaN}:{}),...(editBrush?{brush}:{}),...(editRefinement?{refinement:refinement/100}:{}),...(editPressure?{pressureResponse:pressure}:{}),
+  },session.aspect,session.remainingBytes),[session,color,width,brush,editColor,editWidth,editBrush,editRefinement,refinement,editPressure,pressure]);
   const bounds=inkBounds(preview.strokes.filter(s=>session.ids.has(s.id)),session.aspect);
   const canBrush=selected.length>0&&selected.every(s=>s.tool==="pen");
   const button="min-h-11 rounded-xl border border-border bg-secondary px-4 text-sm font-semibold disabled:opacity-40";
@@ -37,6 +40,8 @@ export function InkStyleDialog({session,onApply,onCancel}:{session:InkStyleSessi
       <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={editRefinement} disabled={!canRefine} onChange={e=>setEditRefinement(e.target.checked)} aria-label="تحسين انحناءات الحبر"/>تنعيم اهتزاز القلم</label>
       <label className="block text-xs text-muted-foreground">درجة التنعيم · {refinement}%<input type="range" min={0} max={100} step={5} disabled={!editRefinement||!canRefine} value={refinement} onChange={e=>setRefinement(Number(e.target.value))} aria-label="درجة تحسين انحناءات الحبر" className="block w-full accent-primary"/></label>
       <p className="text-xs text-muted-foreground">{canRefine?"تنقيح محدود للانحناءات مع حفظ النقاط والضغط والزمن. يمكنك التراجع بعد التطبيق.":"يتطلب التنعيم ضربات قلم غير ممسوحة وغير معدلة هندسيًا."}</p>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" disabled={!canPressure} checked={editPressure} onChange={e=>setEditPressure(e.target.checked)} aria-label="تعديل استجابة ضغط الحبر"/>استجابة الضغط {mixedPressure&&!editPressure&&<small className="text-muted-foreground">متعدد</small>}</label>
+      <div className="space-y-1"><label className="block text-xs text-muted-foreground">منحنى الضغط · {pressure.toFixed(2)}<input type="range" min={.5} max={1.5} step={.05} disabled={!editPressure||!canPressure} value={pressure} onChange={e=>setPressure(Number(e.target.value))} aria-label="منحنى ضغط الحبر المحدد" className="block w-full accent-primary"/></label><div className="flex justify-between text-xs text-muted-foreground"><span>أخف ضغطًا / حبر أعرض</span><span>أشد ضغطًا / حبر أنحف</span></div><button type="button" disabled={!editPressure||!canPressure} onClick={()=>setPressure(1)} className="min-h-11 rounded-lg border border-border px-3 text-xs disabled:opacity-40">الاستجابة الطبيعية</button><p className="text-xs text-muted-foreground">{canPressure?"يغير عرض الحبر المعروض دون تعديل عينات الضغط الأصلية.":"لا تتوفر عينات ضغط في كل الضربات المحددة."}</p></div>
       {!canBrush&&<p className="text-xs text-muted-foreground">لتغيير الخامة، حدد ضربات قلم دون مظلل.</p>}
     </div>
     <svg role="img" aria-label="معاينة نمط الحبر المحدد" className="h-40 w-full rounded-xl border border-border bg-white" viewBox={bounds?`${bounds.x-30} ${bounds.y*session.aspect-30} ${Math.max(60,bounds.width+60)} ${Math.max(60,bounds.height*session.aspect+60)}`:"0 0 1000 200"}>
