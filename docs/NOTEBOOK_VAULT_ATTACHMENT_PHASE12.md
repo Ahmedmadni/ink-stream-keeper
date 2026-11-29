@@ -1,0 +1,5 @@
+# Phase 12 — transactional v2 reference restore
+
+Adds an invoker-RLS v2 RPC that runs legacy additive restore and reference registration in a single database transaction. A narrowly scoped private-schema definer function only registers the authenticated account's reference after matching the existing vault entry ciphertext, settings and storage object size. It refuses conflicting links; exact retries are idempotent. The private schema must not be exposed through PostgREST. No general service-role privileges are granted to clients. Four PostgreSQL regression tests cover rollback, retries, conflicts and tenant isolation.
+
+Storage metadata size is not a server-side digest or proof of valid ciphertext. The application must still verify full read-back hashes before calling the RPC. Storage writes remain outside the database transaction and may leave staged orphan ciphertext on failures; no source deletion. This is not deployed to the hosted backend and no user-facing V2 restore is enabled until service integration and end-to-end tests pass.
