@@ -240,6 +240,8 @@ const vaultPinWrites = [];
       if (u.origin !== origin) return route.abort();
       if (u.pathname.startsWith("/auth/v1/"))
         return route.fulfill({ json: u.pathname.endsWith("/user") ? user : session });
+      if (u.pathname.endsWith("/rpc/memoflow_linked_copy_ready"))
+        return route.fulfill({ status: 404, json: { code: "PGRST202", message: "Could not find the function" } });
       if (u.pathname.startsWith("/rest/v1/")) {
         const table = u.pathname.split("/").pop();
         let result = [];
@@ -754,6 +756,9 @@ const vaultPinWrites = [];
     allowNoteCopy = true;
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "نسخ المذكرة إلى الخزنة" }).click();
+    await page.getByText("يتطلب نسخ المرفقات تحديث قاعدة البيانات.", { exact: false }).waitFor();
+    assert.equal(await page.getByRole("button", {name:"نسخ المذكرة ومرفقاتها",exact:true}).count(),0);
+    await page.getByRole("button", {name:"نسخ النص والصفحات فقط (بدون المرفقات)",exact:true}).click();
     await page.getByText("حُفظت نسخة مشفّرة في الخزنة.", { exact: false }).waitFor();
     assert.ok(notes[0].content.includes("data-mf-notebook-v1"));
     await page.getByRole("navigation", { name: "التنقل الرئيسي" })
