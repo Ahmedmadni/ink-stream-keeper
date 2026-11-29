@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { callUntypedRpc } from "./rpc";
+import { VaultStorageUsagePanel } from "./VaultStorageUsagePanel";
 import { backupError, createBackupPort } from "./supabase-port";
 import { exportVersionedBackup, previewVersionedBackup, restoreVersionedBackup } from "./versioned-service";
 import type { BackupV2 } from "./vault-backup-v2";
@@ -285,6 +286,7 @@ function AccountBackup({ accountId }: { accountId: string }) {
             )}
           </details>
         )}
+        {ready && <VaultStorageUsagePanel accountId={accountId}/>}
         {mode === null && <Feedback busy={busy} error={error} message={message} />}
       </div>
 
