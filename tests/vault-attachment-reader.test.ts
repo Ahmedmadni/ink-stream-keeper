@@ -42,3 +42,14 @@ describe("linked attachment reader",()=>{
     expect(attachmentPreviewKind({...file,mime:"application/pdf"})).toBe("unsupported");
   });
 });
+
+test("PDF and audio require an explicit matching MIME and signature",()=>{
+  const f=(mime:string,bytes:number[])=>({id:"a",name:"file",mime,bytes:new Uint8Array(bytes).buffer});
+  expect(attachmentPreviewKind(f("application/pdf",[37,80,68,70,45]))).toBe("pdf");
+  expect(attachmentPreviewKind(f("audio/wav",[82,73,70,70,0,0,0,0,87,65,86,69]))).toBe("audio");
+  expect(attachmentPreviewKind(f("audio/ogg",[79,103,103,83]))).toBe("audio");
+  expect(attachmentPreviewKind(f("audio/webm",[26,69,223,163]))).toBe("audio");
+  expect(attachmentPreviewKind(f("audio/mp4",[0,0,0,12,102,116,121,112,0,0,0,0]))).toBe("audio");
+  expect(attachmentPreviewKind(f("audio/wav",[82,73,70,70]))).toBe("unsupported");
+  expect(attachmentPreviewKind(f("text/html",[37,80,68,70,45]))).toBe("unsupported");
+});

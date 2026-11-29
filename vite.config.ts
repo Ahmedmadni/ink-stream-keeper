@@ -33,7 +33,7 @@ export default defineConfig({
         includeAssets: ["icon.svg", "apple-touch-icon.png", "robots.txt"],
         manifest: false,
         workbox: {
-          globPatterns: ["**/*.{js,css,html,svg,png,ico,webp,woff,woff2}"],
+          globPatterns: ["**/*.{js,mjs,css,html,svg,png,ico,webp,woff,woff2}"],
           // TanStack Start renders HTML on the server; there is no static index.html.
           navigateFallback: undefined,
           navigateFallbackDenylist: [/^\/~oauth/, /^\/api\//],
@@ -52,7 +52,7 @@ export default defineConfig({
             },
             {
               urlPattern: ({ url, sameOrigin }) =>
-                sameOrigin && /\.(?:js|css|woff2?)$/.test(url.pathname),
+                sameOrigin && /\.(?:m?js|css|woff2?)$/.test(url.pathname),
               handler: "CacheFirst",
               options: {
                 cacheName: "static-assets",
