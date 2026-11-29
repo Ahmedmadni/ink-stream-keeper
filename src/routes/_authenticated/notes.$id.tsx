@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { VaultCopyDialog } from "@/features/notebook/VaultCopyDialog";
 import { ToolButton } from "@/components/ToolButton";
 import { pageHead } from "@/lib/page-head";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
@@ -94,31 +96,11 @@ function NoteEditor({ note }: { note: Note }) {
   const { controller, snapshot } = useNoteAutosave(note);
   const vaultLocked = useVaultLocked();
   const saveVaultCopy = useAddVaultEntry();
+  const [copyDialog,setCopyDialog]=useState(false);
   const { title, content: draft } = snapshot.draft;
   const cat = categories.find((c) => c.id === note.category_id);
 
-  return (
-    <AppShell>
-      <header className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] items-center gap-1 px-4 pb-2 pt-2">
-        <Link
-          to="/notes"
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-card shadow-card"
-          aria-label="العودة للمذكرات"
-        >
-          <ArrowRight className="size-5" />
-        </Link>
-        <div className="min-w-0">
-          <SaveStatus snapshot={snapshot} />
-        </div>
-
-          <ToolButton label="نسخ المذكرة إلى الخزنة"
-            disabled={saveVaultCopy.isPending}
-            onClick={async () => {
-              if (vaultLocked) {
-                toast.info("افتح الخزنة برمزك أولًا، ثم ارجع إلى هذه المذكرة لنسخ نسخة مشفّرة.");
-                await router.navigate({ to: "/vault" });
-                return;
-              }
+  const copyTextOnly=async()=>{
               if (!window.confirm(
                 "سيتم إنشاء نسخة مشفّرة داخل الخزنة؛ المذكرة الأصلية ستبقى في قسم المذكرات ويمكن رؤيتها هناك. المرفقات لا تُنسخ. هل تريد المتابعة؟",
               )) return;
@@ -143,6 +125,33 @@ function NoteEditor({ note }: { note: Note }) {
                 // after a copy succeeds, fails, or the vault locks mid-request.
                 saveVaultCopy.reset();
               }
+
+  };
+
+  return (
+    <AppShell>
+      {copyDialog&&!vaultLocked&&<VaultCopyDialog noteId={id} userId={note.user_id} controller={controller} onClose={()=>setCopyDialog(false)} onTextOnly={copyTextOnly}/>}
+      <header className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] items-center gap-1 px-4 pb-2 pt-2">
+        <Link
+          to="/notes"
+          className="grid size-10 shrink-0 place-items-center rounded-full bg-card shadow-card"
+          aria-label="العودة للمذكرات"
+        >
+          <ArrowRight className="size-5" />
+        </Link>
+        <div className="min-w-0">
+          <SaveStatus snapshot={snapshot} />
+        </div>
+
+          <ToolButton label="نسخ المذكرة إلى الخزنة"
+            disabled={saveVaultCopy.isPending}
+            onClick={async () => {
+              if (vaultLocked) {
+                toast.info("افتح الخزنة برمزك أولًا، ثم ارجع إلى هذه المذكرة لنسخ نسخة مشفّرة.");
+                await router.navigate({ to: "/vault" });
+                return;
+              }
+              setCopyDialog(true);
             }}
             >
             <ShieldPlus className="size-4 text-primary" />
