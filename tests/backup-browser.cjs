@@ -1,7 +1,8 @@
 const { chromium } = require("playwright");
 const { readFileSync, mkdirSync, writeFileSync } = require("node:fs");
 const { resolve } = require("node:path");
-const { spawn } = require("node:child_process");
+const { spawn, execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const assert = require("node:assert/strict");
 const root = resolve(__dirname, "..");
 const artifacts = resolve(root, ".qa-results");
@@ -78,6 +79,21 @@ let backendReady = false,
   slowExport = false,
   releaseExport;
 const snapshot = { version: 1, accountId: user.id, createdAt: note.created_at, tables };
+const transferId = "55555555-5555-4555-8555-555555555555";
+const vaultEntryId = "66666666-6666-4666-8666-666666666666";
+const packagePath = user.id + "/" + transferId + ".mfa";
+// Build a genuine encrypted fixture through the production crypto module.
+const packageBytes = Buffer.from(execFileSync("bun", ["-e", `
+  import { prepareAttachmentPackage } from "./src/features/notebook/vault-attachment-transfer";
+  const key = await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  const p = await prepareAttachmentPackage([{id:"a",name:"private.pdf",mime:"application/pdf",bytes:new Uint8Array([1,2,255]).buffer}],${JSON.stringify({userId:user.id,noteId:note.id,transferId})},key);
+  console.log(Buffer.from(await p.body.arrayBuffer()).toString("base64"));
+`],{cwd:root,encoding:"utf8"}).trim(),"base64");
+const v2Tables=structuredClone(tables);
+v2Tables.vault_settings=[{user_id:user.id,kdf_salt:"salt",verifier_iv:"iv",verifier_ct:"ct",created_at:note.created_at,updated_at:note.updated_at}];
+v2Tables.vault_entries=[{id:vaultEntryId,user_id:user.id,category_id:null,label:"entry",username:"",url:"",notes:"",password_iv:"iv",password_ct:"ct",created_at:note.created_at,updated_at:note.updated_at}];
+const v2Snapshot={...snapshot,version:2,tables:v2Tables,vaultPackages:[{transferId,vaultEntryId,size:packageBytes.length,sha256:createHash("sha256").update(packageBytes).digest("hex"),createdAt:note.created_at}]};
+let v2Ready=false, packageObject=packageBytes, packageWrites=0, packageReads=0, loseUploadResponse=false;
 (async () => {
   const app = spawn(
     process.execPath,
@@ -137,7 +153,16 @@ const snapshot = { version: 1, accountId: user.id, createdAt: note.created_at, t
       if (parsed.pathname.includes("/rpc/")) {
         const rpc = parsed.pathname.split("/").pop();
         if (rpc === "memoflow_backup_v2_ready")
-          return route.fulfill({status:404,json:{code:"PGRST202",message:"Could not find the function"}});
+          return route.fulfill(v2Ready?{json:true}:{status:404,json:{code:"PGRST202",message:"Could not find the function"}});
+        if (rpc === "memoflow_export_v2") { calls.push("export-v2"); return route.fulfill({json:v2Snapshot}); }
+        if (rpc === "memoflow_restore_v2") {
+          calls.push("restore-v2");
+          const args=request.postDataJSON();
+          assert.equal(args.expected_account,user.id);
+          assert.deepEqual(args.payload,{version:2,accountId:user.id,tables:v2Tables,vaultPackages:v2Snapshot.vaultPackages});
+          assert.deepEqual(packageObject,packageBytes);
+          return route.fulfill({json:{inserted:1,skipped:0}});
+        }
         if (rpc === "memoflow_backup_tables_v1")
           return route.fulfill(
             backendReady
@@ -161,6 +186,21 @@ const snapshot = { version: 1, accountId: user.id, createdAt: note.created_at, t
           );
         }
         throw Error(`Unexpected RPC: ${rpc}`);
+      }
+      if (parsed.pathname.includes("/vault-attachment-packages/")) {
+        assert.ok(decodeURIComponent(parsed.pathname).endsWith("/"+packagePath));
+        if (request.method()==="POST") {
+          assert.notEqual(request.headers()["x-upsert"],"true");
+          assert.equal(packageObject,null);
+          assert.deepEqual(request.postDataBuffer(),packageBytes);
+          packageWrites++;packageObject=Buffer.from(request.postDataBuffer());
+          if(loseUploadResponse)return route.abort("failed");
+          return route.fulfill({json:{Key:"vault-attachment-packages/"+packagePath}});
+        }
+        assert.equal(request.method(),"GET");
+        packageReads++;
+        if(packageObject===null)return route.fulfill({status:404,json:{statusCode:"404",error:"Not Found",message:"Object not found"}});
+        return route.fulfill({body:packageObject,contentType:"application/octet-stream"});
       }
       if (parsed.pathname.startsWith("/storage/v1/object/"))
         return route.fulfill({ body: bytes, contentType: "text/plain" });
@@ -275,6 +315,50 @@ const snapshot = { version: 1, accountId: user.id, createdAt: note.created_at, t
     await page.getByRole("button", { name: "فحص الملف ومعاينته" }).click();
     await page.getByRole("alert").filter({ hasText: "الملف تالف" }).waitFor();
     assert.equal(calls.filter((c) => c === "restore").length, 2);
+    // Exercise v2 on the same actual settings interface after the backend upgrades.
+    v2Ready=true;
+    await page.getByRole("button",{name:"Close",exact:true}).click();
+    await page.getByRole("button",{name:"نسخ احتياطي",exact:true}).click();
+    await page.getByRole("button",{name:"حفظ على الهاتف",exact:true}).click();
+    await pass.fill("strong backup phrase 2026");
+    await page.getByLabel("تأكيد كلمة مرور النسخة",{exact:true}).fill("strong backup phrase 2026");
+    const [v2Download]=await Promise.all([page.waitForEvent("download"),page.getByRole("button",{name:"إنشاء وحفظ النسخة"}).click()]);
+    await dlButton.waitFor();
+    const v2Text=readFileSync(await v2Download.path(),"utf8");
+    assert.equal(JSON.parse(v2Text).version,2);
+    assert.equal(calls.filter(c=>c==="export-v2").length,1);
+    assert(!v2Text.includes(transferId));
+    await page.getByRole("button",{name:"Close",exact:true}).click();
+    await page.getByRole("button",{name:"استعادة نسخة",exact:true}).click();
+    const previewV2=async()=>{
+      await upload.setInputFiles({name:"v2.memoflow",mimeType:"application/octet-stream",buffer:Buffer.from(v2Text)});
+      await pass.fill("strong backup phrase 2026");
+      await page.getByRole("button",{name:"فحص الملف ومعاينته"}).click();
+      await page.getByText("حزم الخزنة المشفرة",{exact:true}).waitFor();
+      assert.equal(await restore.isDisabled(),true);
+      await page.getByLabel("أوافق على إضافة العناصر المفقودة إلى حسابي الحالي").check();
+    };
+    await previewV2();
+    await page.screenshot({path:resolve(artifacts,"backup-v2-preview-mobile.png"),fullPage:true});
+    packageObject=Buffer.from([1,2,3]);
+    await restore.click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(calls.filter(c=>c==="restore-v2").length,0);
+    assert.equal(packageWrites,0);
+    packageObject=null;
+    loseUploadResponse=true;
+    await restore.click();
+    await page.getByRole("status").filter({hasText:"اكتملت الاستعادة"}).waitFor();
+    assert.equal(packageWrites,1);
+    assert.equal(calls.filter(c=>c==="restore-v2").length,1);
+    assert.deepEqual(packageObject,packageBytes);
+    await previewV2();
+    await restore.click();
+    await page.getByRole("status").filter({hasText:"اكتملت الاستعادة"}).waitFor();
+    assert.equal(packageWrites,1);
+    assert.equal(calls.filter(c=>c==="restore-v2").length,2);
+    assert.ok(packageReads>=4);
+    v2Ready=false;
     // A delayed export must not reveal a downloadable file after account identity changes.
     await page.getByRole("button", { name: "Close", exact: true }).click();
     await page.getByRole("button", { name: "نسخ احتياطي", exact: true }).click();
