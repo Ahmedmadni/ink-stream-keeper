@@ -18,6 +18,25 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   assert.equal(await page.locator('[data-notebook-paper] [aria-label="ملصق fl-stethoscope"]').evaluate(el=>getComputedStyle(el).backgroundColor), "rgba(0, 0, 0, 0)");
   await page.getByRole("tab", { name: "أقلام", exact: true }).click();
   await page.getByRole("button", { name: "قلم سلس", exact: true }).click();
+  const openPalette=()=>page.getByRole("button",{name:"فتح باليتة ألوان القلم",exact:true}).click();
+  const colorInput=page.getByLabel("لون قلم الدفتر",{exact:true});
+  const priorColor=await colorInput.inputValue(),priorContent=readSaved();
+  await colorInput.fill("#123abc");
+  await openPalette();
+  await page.getByRole("button",{name:"حفظ لون القلم الحالي في المفضلة",exact:true}).click();
+  assert.ok(await page.getByRole("button",{name:"لون مفضل #123abc",exact:true}).isVisible());
+  assert.ok(await page.getByRole("button",{name:"حفظ لون القلم الحالي في المفضلة",exact:true}).isDisabled());
+  await page.getByRole("button",{name:"درجات أزرق",exact:true}).click();
+  await page.getByRole("button",{name:"اختيار لون #2563eb",exact:true}).click();
+  assert.equal(await colorInput.inputValue(),"#2563eb");
+  await openPalette();await page.getByRole("button",{name:"لون مفضل #123abc",exact:true}).click();
+  assert.equal(await colorInput.inputValue(),"#123abc");
+  await openPalette();await page.getByRole("button",{name:"تحرير المفضلة",exact:true}).click();
+  await page.getByRole("button",{name:"إزالة لون مفضل #123abc",exact:true}).click();
+  assert.equal(await page.getByRole("button",{name:"إزالة لون مفضل #123abc",exact:true}).count(),0);
+  await page.keyboard.press("Escape");await colorInput.fill(priorColor);
+  assert.equal(readSaved(),priorContent,"palette preferences must not change notebook content");
+
   const penPanel=page.locator("[data-pen-panel]");
   const fullHeight=(await penPanel.boundingBox()).height;
   const initialWidth=await page.getByLabel("سمك قلم الدفتر",{exact:true}).inputValue();
