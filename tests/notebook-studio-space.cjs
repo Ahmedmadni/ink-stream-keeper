@@ -20,6 +20,7 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   await page.getByRole("button", { name: "قلم سلس", exact: true }).click();
   const openPalette=()=>page.getByRole("button",{name:"فتح باليتة ألوان القلم",exact:true}).click();
   const colorInput=page.getByLabel("لون قلم الدفتر",{exact:true});
+  await page.getByRole("status").filter({hasText:/^(تم الحفظ في الخادم|محفوظة في الخادم)$/}).waitFor({timeout:20000});
   const priorColor=await colorInput.inputValue(),priorContent=readSaved();
   await colorInput.fill("#123abc");
   await openPalette();
@@ -62,7 +63,10 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   assert.ok(await page.getByLabel("عرض ممحاة المسارات",{exact:true}).isVisible());
   await page.getByRole("button",{name:"قلم",exact:true}).click();
   await page.setViewportSize({width:320,height:844});
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"compact controls do not overflow narrow viewport");
+  await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+2,{},{timeout:3000}).catch(async()=>{
+    const diagnostics=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("body *")].filter(e=>{const b=e.getBoundingClientRect();return b.right>innerWidth+2||b.left< -2;}).slice(0,20).map(e=>({tag:e.tagName,cls:String(e.className).slice(0,160),width:e.getBoundingClientRect().width}))}));
+    assert.fail("compact controls do not overflow narrow viewport: "+JSON.stringify(diagnostics));
+  });
   await page.setViewportSize({width:1024,height:768});
   await page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true}).click();
   assert.ok(await page.getByRole("button",{name:"قلم سلس",exact:true}).isVisible());
