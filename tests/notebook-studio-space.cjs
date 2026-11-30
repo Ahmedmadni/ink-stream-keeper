@@ -39,6 +39,24 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   assert.equal(readSaved(),priorContent,"palette preferences must not change notebook content");
 
   const penPanel=page.locator("[data-pen-panel]");
+  const dock=page.locator("[data-notebook-dock]");
+  const side=page.getByRole("button",{name:"لوحة أدوات جانبية",exact:true});
+  await page.setViewportSize({width:1440,height:900});
+  await side.waitFor();
+  await side.click();
+  await page.waitForFunction(()=>document.querySelector("[data-notebook-dock]")?.getAttribute("data-notebook-dock")==="side");
+  const dockPanel=await penPanel.boundingBox(),dockPage=await page.locator("[data-notebook-page-column]").boundingBox();
+  assert.ok(dockPanel.x+dockPanel.width<=dockPage.x+2||dockPage.x+dockPage.width<=dockPanel.x+2,"tools and paper sit side by side");
+  await page.setViewportSize({width:390,height:844});
+  await page.waitForFunction(()=>document.querySelector("[data-notebook-dock]")?.getAttribute("data-notebook-dock")==="top");
+  assert.equal(await side.count(),0);
+  await page.setViewportSize({width:1440,height:900});
+  await side.waitFor();
+  assert.equal(await side.getAttribute("aria-pressed"),"true");
+  await side.click();
+  await page.setViewportSize({width:1024,height:768});
+  assert.equal(await dock.getAttribute("data-notebook-dock"),"top");
+
   const fullHeight=(await penPanel.boundingBox()).height;
   const initialWidth=await page.getByLabel("سمك قلم الدفتر",{exact:true}).inputValue();
   await page.getByRole("button",{name:"طي إعدادات القلم",exact:true}).click();

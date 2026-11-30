@@ -1,0 +1,3 @@
+# Landscape drawing side dock
+
+Optional side-by-side tool panel for landscape drawing when the actual notebook workspace is at least 840 CSS pixels wide. Default top layout unchanged. A ResizeObserver and orientation media query restore the top arrangement on narrow or portrait screens; returning to eligible landscape restores the user's session preference. The same mounted paper, controls and ink state are retained, and existing fit calculation measures the resized paper viewport. Page navigation stays full width. Browser regression checks side-by-side placement, responsive fallback and toggle. Real tablet usability, pen coordinates and CI still need validation.

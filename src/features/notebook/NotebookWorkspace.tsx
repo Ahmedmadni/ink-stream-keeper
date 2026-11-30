@@ -147,6 +147,17 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   const [stabilization, setStabilization] = useState(storedTools.value?.pen.stabilization??0);
   const [focusMode, setFocusMode] = useState(true);
   const [penSettingsOpen,setPenSettingsOpen]=useState(true);
+  const [dockRequested,setDockRequested]=useState(false);
+  const [dockAvailable,setDockAvailable]=useState(false);
+  const workspaceRef=useRef<HTMLElement|null>(null);
+  useEffect(()=>{
+    const node=workspaceRef.current;if(!node)return;
+    const media=window.matchMedia("(orientation: landscape)");
+    const refresh=()=>setDockAvailable(media.matches&&node.clientWidth>=840);
+    const observer=new ResizeObserver(refresh);observer.observe(node);media.addEventListener("change",refresh);refresh();
+    return()=>{observer.disconnect();media.removeEventListener("change",refresh);};
+  },[!!book]);
+  const docked=dockRequested&&dockAvailable&&!focusMode&&group==="draw";
   const [pagePreviews, setPagePreviews] = useState(false);
   const [live, setLive] = useState<InkStroke | null>(null);
   const liveRef = useRef<InkStroke | null>(null);
@@ -688,7 +699,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   const controlCls = (active: boolean) => "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed " +
     (active ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-accent");
   return (
-    <section className="min-w-0 w-full max-w-full space-y-3" aria-label="دفتر المذكرة متعدد الصفحات"
+    <section ref={workspaceRef} className="min-w-0 w-full max-w-full space-y-3" aria-label="دفتر المذكرة متعدد الصفحات"
       onKeyDown={(event) => {
         if(styleSession||alignmentSession)return;
         const inCanvas = (event.target as Element).closest("svg[data-ink-editor]");
@@ -754,8 +765,9 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         </div>
       </header>
 
+      <div data-notebook-dock={docked?"side":"top"} className={docked?"grid min-w-0 grid-cols-[260px_minmax(0,1fr)] items-start gap-3":"min-w-0 space-y-3"}>
       {!focusMode && group === "draw" && (
-        <div className="min-w-0 max-w-full max-h-64 space-y-2 overflow-x-hidden overflow-y-auto rounded-2xl border border-border bg-card p-3" data-pen-panel>
+        <div className={"min-w-0 max-w-full space-y-2 overflow-x-hidden overflow-y-auto rounded-2xl border border-border bg-card p-3 "+(docked?"max-h-[min(65dvh,600px)]":"max-h-64")} data-pen-panel>
           {activeTransform ? <InkTransformPanel source={activeTransform.source} ids={activeTransform.ids} aspect={aspect}
             remainingBytes={activeTransform.remainingBytes} draft={transformDraft} onDraft={setTransformDraft} dragging={transformDragging}
             onPreview={handleTransformPreview} onApply={applyTransform} onCancel={cancelTransform}/> : <>
@@ -777,6 +789,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
             <button type="button" className={controlCls(false)} aria-label="إعادة الرسم"
               disabled={!history.current.canRedo(page.id)} onClick={() => historyStep(true)}><Redo2 className="size-4"/>إعادة</button>
           </div>
+          {dockAvailable&&<button type="button" aria-label="لوحة أدوات جانبية" aria-pressed={dockRequested} className={controlCls(dockRequested)+" w-full"} onClick={()=>{finish();setDockRequested(v=>!v);}}><Layers className="size-4"/>{dockRequested?"إرجاع الأدوات للأعلى":"عرض الأدوات بجانب الورقة"}</button>}
           <div className="flex items-center justify-between gap-2">
             <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenSettingsOpen(v=>!v);}}>
               <Brush className="size-4" aria-hidden="true"/>{penSettingsOpen?"طي إعدادات القلم":"إعدادات القلم"}
@@ -882,6 +895,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           </>}
         </div>
       )}
+      <div className="min-w-0 space-y-3" data-notebook-page-column>
       {!focusMode && group === "shapes" && <div className="max-h-64 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="أشكال الرسم الهندسي">
           {([["line", "خط", Minus], ["arrow", "سهم", ArrowUpRight], ["rectangle", "مستطيل", Square], ["ellipse", "دائرة وبيضاوي", Circle]] as const).map(([key, label, Icon]) =>
@@ -1173,6 +1187,8 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           setIndex(current.pages.length); setGroup("text"); setSelection(new Set());
           return true;
         }}/>}
+      </div>
+      </div>
       <nav className="min-w-0 w-full max-w-full overflow-hidden rounded-2xl border border-border bg-card/95 p-2 shadow-sm"
         aria-label="شريط صفحات المذكرة">
         {!focusMode && group === "draw" && <div className="mb-2 flex w-full min-w-0 max-w-full items-center gap-1 overflow-x-auto border-b border-border pb-2 [&>button]:min-w-11 [&>button]:shrink-0" role="group" aria-label="أدوات القلم السريعة" style={{contain:"inline-size"}}>
