@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import type { Editor } from "@tiptap/react";
 import {
   BookOpen, Brush, Eraser, FileDown, Layers, PenLine, Plus,
@@ -24,7 +24,7 @@ import type { InkStylePreview } from "./ink-style";
 import {InkAlignmentDialog,type AlignmentSession} from "./InkAlignmentDialog";
 import type {AlignmentPreview} from "./ink-alignment";
 import {appendInkSamples} from "./ink-capture";
-import { InkMark, InkLayer } from "./InkMark";
+import { InkLayer, SavedInkLayer, LiveInkMark } from "./InkMark";
 import {touchFrame,pinchScale,type TouchPoint} from "./touch-navigation";
 import {PenPriority} from "./pen-priority";
 import { InkOpacityControls } from "./InkOpacityControls";
@@ -82,7 +82,7 @@ function SetupPreview({ page }: { page: NotebookPage }) {
   </div>;
 }
 
-function PageMiniature({ page }: { page: NotebookPage }) {
+const PageMiniature=memo(function PageMiniature({ page }: { page: NotebookPage }) {
   // The real page's initial lines and ink marks, not a generic blank rectangle.
   const preview = notebookPlainText({ version: 1, pages: [{ ...page, html: page.html.slice(0, 240) }] }).slice(0, 65);
   const { aspect } = pageLayout(page);
@@ -106,7 +106,7 @@ function PageMiniature({ page }: { page: NotebookPage }) {
       ))}
     </span>
   );
-}
+});
 
 
 function readInitial(content: string): { book: Notebook | null; error: string } {
@@ -423,14 +423,14 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     ? (transformPreview?.source === activeTransform.source ? transformPreview.strokes : activeTransform.source)
     : nodePreview ? page.strokes.map((s) => s.id === nodePreview.id ? nodePreview : s) : page.strokes;
   const shownStrokes = erasePreview ?? (offset ? translateInk(baseStrokes, selection, offset[0], offset[1], aspect) : baseStrokes);
-  const selectedBounds = inkBounds(shownStrokes.filter((s) => selection.has(s.id)), aspect);
+  const selectedBounds = selection.size ? inkBounds(shownStrokes.filter((s) => selection.has(s.id)), aspect) : null;
   const selectedStroke = selection.size === 1 ? shownStrokes.find((s) => selection.has(s.id)) : undefined;
   const nodeIndices = selectedStroke ? editableInkNodes(selectedStroke) : [];
   const nodeIndex = nodeIndices.includes(activeNode) ? activeNode : nodeIndices.find((i) => {
     const [x, y] = inkWorldPoint(selectedStroke!, i); return x >= 0 && y >= 0 && x <= 1000 && y <= 1000;
   }) ?? nodeIndices[0] ?? 0;
   const insertionAfter = selectedStroke ? Math.min(nodeIndex, nodeIndices[nodeIndices.length - 1] - 1, inkPoints(selectedStroke).length - 2) : -1;
-  const canSplit = page.strokes.some((s) => selection.has(s.id) && visibleRanges(s).length > 1);
+  const canSplit = selection.size>0 && page.strokes.some((s) => selection.has(s.id) && visibleRanges(s).length > 1);
   const isDrawing = group === "draw" || group === "shapes";
   const selected = page.stickers.find((s) => s.id === selectedSticker) ?? null;
   const coords = (event: PointerEvent<SVGElement>) => {
@@ -1191,8 +1191,8 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
               onPointerLeave={() => { if (!gesture.current) setEraserPoint(null); }}
               className={"absolute inset-0 z-20 size-full " + (isDrawing ? transformSession ? "cursor-default" : group === "draw" && (inkMode === "pen" || inkMode === "highlighter") ? "notebook-pen-cursor" : "cursor-crosshair" : "pointer-events-none")}
               style={{ touchAction: isDrawing && !transformSession && !penOnly ? "none" : "pan-x pan-y" }}>
-              <InkLayer strokes={shownStrokes.filter((s) => !erased.has(s.id))} aspect={aspect} selected={isDrawing ? selection : undefined}/>
-              {live && <InkMark stroke={group === "draw" ? stabilizePen(live, stabilization, aspect) : live} aspect={aspect} />}
+              <SavedInkLayer strokes={shownStrokes} erased={erased} aspect={aspect} selected={isDrawing ? selection : undefined}/>
+              {live && <LiveInkMark stroke={live} strength={group==="draw"?stabilization:0} aspect={aspect}/> }
               {isDrawing && eraserPoint && <circle cx={eraserPoint[0]} cy={eraserPoint[1] * aspect} r={eraserWidth / 2}
                 fill="#4488ff12" stroke="#3275ba" strokeWidth={1.5} strokeDasharray="3 3" pointerEvents="none"/>}
               {isDrawing && !activeTransform && inkMode === "select" && (selectionBox || selectedBounds) && (() => {
