@@ -2,9 +2,10 @@ import { z } from "zod";
 import { MAX_NOTEBOOK_BYTES, type InkStroke } from "./model";
 import { restoreCapturedGeometry, refineInkGeometry } from "./ink-refinement";
 import { visibleInkBounds, visibleInkRuns } from "./ink-segments";
+import {effectiveInkOpacity,storedInkOpacity} from "./ink-opacity";
 
 const schema=z.object({color:z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),width:z.number().finite().min(1).max(40).optional(),
-  brush:z.enum(["solid","pencil"]).optional(),refinement:z.number().finite().min(0).max(1).optional(),pressureResponse:z.number().finite().min(.5).max(1.5).optional(),restoreGeometry:z.boolean().optional()}).strict();
+  brush:z.enum(["solid","pencil"]).optional(),refinement:z.number().finite().min(0).max(1).optional(),pressureResponse:z.number().finite().min(.5).max(1.5).optional(),restoreGeometry:z.boolean().optional(),opacity:z.number().finite().min(.1).max(1).optional()}).strict();
 export type InkStylePatch=z.infer<typeof schema>;
 export type InkStylePreview={source:InkStroke[];strokes:InkStroke[];changed:boolean;error:string};
 /** Explicit paint edits leave capture, editing geometry and eraser domains
@@ -25,8 +26,9 @@ export function styleInk(source:InkStroke[],ids:Set<string>,input:InkStylePatch,
     const width=patch.width??s.width,brush=patch.brush===undefined?s.brush:patch.brush==="solid"?undefined:"pencil";
     const refined=patch.restoreGeometry?restoreCapturedGeometry(s):patch.refinement===undefined?s:refineInkGeometry(s,patch.refinement,aspect);
     const pressureResponse=patch.pressureResponse===undefined||patch.pressureResponse===(s.pressureResponse??1)?s.pressureResponse:patch.pressureResponse;
-    if(color===s.color&&width===s.width&&brush===s.brush&&refined===s&&pressureResponse===s.pressureResponse)return s;
-    const changed={...refined,color,width,brush,pressureResponse};
+    const opacity=patch.opacity===undefined||patch.opacity===effectiveInkOpacity(s)?s.opacity:storedInkOpacity(s.tool,patch.opacity);
+    if(color===s.color&&width===s.width&&brush===s.brush&&refined===s&&pressureResponse===s.pressureResponse&&opacity===s.opacity)return s;
+    const changed={...refined,color,width,brush,pressureResponse,opacity};
     if(width>s.width||refined!==s||(pressureResponse??1)<(s.pressureResponse??1)){
       const b=visibleInkBounds(changed,aspect);let r=width/2;
       if(changed.tool==="pen"&&changed.pressures){r=0;for(const run of visibleInkRuns(changed,aspect))for(const p of run)r=Math.max(r,p.r);}

@@ -30,6 +30,8 @@ const strokeSchema = z.object({
   offset: z.tuple([z.number().finite().min(-10000).max(10000), z.number().finite().min(-10000).max(10000)]).optional(),
   span: z.tuple([z.number().finite().min(0).max(1), z.number().finite().min(0).max(1)]).optional(),
   paintGroup: z.string().uuid().optional(),
+  // Absent opacity preserves the original pen (1) and highlighter (.34) rendering.
+  opacity: z.number().finite().min(.1).max(1).optional(),
   cuts: z.array(z.tuple([z.number().finite().min(0).max(1), z.number().finite().min(0).max(1)]))
     .min(1).max(128).optional(),
   times: z.array(z.number().finite().int().nonnegative().max(Number.MAX_SAFE_INTEGER)).min(1).max(4000).optional(),
