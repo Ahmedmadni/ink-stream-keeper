@@ -26,6 +26,7 @@ import type {AlignmentPreview} from "./ink-alignment";
 import {shouldCaptureInkSample} from "./ink-capture";
 import { InkMark, InkLayer } from "./InkMark";
 import {touchFrame,pinchScale,type TouchPoint} from "./touch-navigation";
+import {PenPriority} from "./pen-priority";
 import { InkOpacityControls } from "./InkOpacityControls";
 import { storedInkOpacity } from "./ink-opacity";
 import { StickerArtwork, stickerStyle, ScienceAttribution } from "./StickerArtwork";
@@ -47,7 +48,7 @@ const TINT_LABELS = { white: "أبيض", ivory: "كريمي", mint: "نعناع�
 type PaletteGroup = "text" | "draw" | "shapes" | "stickers" | "paper";
 type InkMode = "pen" | "highlighter" | "eraser" | "select" | "nodes";
 type EraserKind = "segment" | "stroke";
-type InkGesture = { pointerId: number; pageId: string; mode: InkMode; start: Point; last: Point; erased: Set<string>; moving: boolean;
+type InkGesture = { pointerId: number; pointerType?:string; pageId: string; mode: InkMode; start: Point; last: Point; erased: Set<string>; moving: boolean;
   eraserKind: EraserKind; partialStrokes?: InkStroke[]; error?: string;
   nodeSource?: InkStroke; nodeIndex?: number; nodeDraft?: InkStroke };
 type PaperFineSettings = Pick<NotebookPage, "lineSpacing" | "fontSize" | "texture">;
@@ -249,7 +250,13 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     observer.observe(node);
     return () => observer.disconnect();
   }, [!!book]);
-  const lastPen = useRef(0);
+  const penPriority=useRef(new PenPriority());
+  useEffect(()=>{
+    const reset=()=>{penPriority.current.reset(performance.now());touches.current.clear();touchStart.current=null;zoomAnchor.current=null;};
+    const visibility=()=>{if(document.hidden)reset();};
+    window.addEventListener("blur",reset);document.addEventListener("visibilitychange",visibility);
+    return()=>{window.removeEventListener("blur",reset);document.removeEventListener("visibilitychange",visibility);};
+  },[]);
   const [stickerQuery, setStickerQuery] = useState("");
   const [stickerGroup, setStickerGroup] = useState<string>("medical");
   const [selectedSticker, setSelectedSticker] = useState<string | null>(null);
@@ -481,8 +488,8 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   };
   const startInk = (event: PointerEvent<SVGSVGElement>) => {
     if ((touchNavigation&&(event.pointerType==="touch"||touches.current.size>0)) || transformSession || !isDrawing || !event.isPrimary || (event.button !== 0 && event.button !== 5) || gesture.current) return;
-    if (event.pointerType === "pen") lastPen.current = Date.now();
-    if (event.pointerType === "touch" && (penOnly || Date.now() - lastPen.current < 800)) return;
+    if (event.pointerType === "pen") penPriority.current.penMove(performance.now());
+    if (event.pointerType === "touch" && (penOnly || penPriority.current.blocksTouch(performance.now()))) return;
     event.preventDefault();
     event.currentTarget.focus({ preventScroll: true });
     const mode = event.button === 5 || (event.buttons & 32) ? "eraser" : group === "shapes" ? "pen" : inkMode;
@@ -497,7 +504,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
       setWarning("وصلت هذه الصفحة إلى حد 350 مسارًا. أضف صفحة أخرى للحفاظ على سرعة الدفتر."); return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
-    const active: InkGesture = { pointerId: event.pointerId, pageId: page.id, mode, start: position, last: position,
+    const active: InkGesture = { pointerId: event.pointerId, pointerType:event.pointerType, pageId: page.id, mode, start: position, last: position,
       erased: new Set(), moving: false, eraserKind };
     gesture.current = active;
     if (mode === "eraser") { setEraserPoint(position); eraseAt(position, position, active); return; }
@@ -612,13 +619,13 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   };
   const startNode = (event: PointerEvent<SVGCircleElement>) => {
     if (!event.isPrimary || event.button !== 0 || gesture.current || !selectedStroke) return;
-    if (event.pointerType === "pen") lastPen.current = Date.now();
-    if (event.pointerType === "touch" && (penOnly || Date.now() - lastPen.current < 800)) return;
+    if (event.pointerType === "pen") penPriority.current.penMove(performance.now());
+    if (event.pointerType === "touch" && (penOnly || penPriority.current.blocksTouch(performance.now()))) return;
     const source = bookRef.current?.pages[index]?.strokes.find((s) => s.id === selectedStroke.id);
     if (!source) return;
     event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true });
     const position = coords(event);
-    gesture.current = { pointerId: event.pointerId, pageId: page.id, mode: "nodes", start: position, last: position,
+    gesture.current = { pointerId: event.pointerId, pointerType:event.pointerType, pageId: page.id, mode: "nodes", start: position, last: position,
       erased: new Set(), moving: false, eraserKind, nodeSource: source, nodeIndex };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
@@ -729,13 +736,26 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
       anchor:{x:(center.x-rect.left)/Math.max(1,rect.width),y:(center.y-rect.top)/Math.max(1,rect.height)}};
   };
   const startTouchNavigation=(event:PointerEvent<HTMLDivElement>)=>{
-    if(!touchNavigation||!isDrawing||event.pointerType!=="touch")return;
+    if(!isDrawing)return;
+    if(event.pointerType==="pen"){
+      penPriority.current.penDown(event.pointerId,performance.now());
+      // Cancel uncommitted touch ink rather than committing a palm mark.
+      if(gesture.current?.pointerType==="touch")clearGesture();
+      touches.current.clear();touchStart.current=null;zoomAnchor.current=null;
+      return;
+    }
+    if(event.pointerType!=="touch")return;
+    if(penPriority.current.blocksTouch(performance.now())){event.preventDefault();event.stopPropagation();return;}
+    if(!touchNavigation)return;
     event.preventDefault();event.stopPropagation();
     if(gesture.current||transformSession||inkMode==="nodes"||touches.current.size>=2)return;
     touches.current.set(event.pointerId,{x:event.clientX,y:event.clientY});event.currentTarget.setPointerCapture(event.pointerId);resetTouchFrame();
   };
   const moveTouchNavigation=(event:PointerEvent<HTMLDivElement>)=>{
-    if(!touchNavigation||!isDrawing||event.pointerType!=="touch")return;
+    if(!isDrawing)return;
+    if(event.pointerType==="pen"){penPriority.current.penMove(performance.now());return;}
+    if(!touchNavigation||event.pointerType!=="touch")return;
+    if(penPriority.current.blocksTouch(performance.now())){event.preventDefault();event.stopPropagation();return;}
     event.preventDefault();event.stopPropagation();
     if(!touches.current.has(event.pointerId)||!touchStart.current||!viewport.current)return;
     touches.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
@@ -749,6 +769,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     }
   };
   const endTouchNavigation=(event:PointerEvent<HTMLDivElement>)=>{
+    if(event.pointerType==="pen"){penPriority.current.penEnd(event.pointerId,performance.now());return;}
     if(!touches.current.has(event.pointerId))return;
     event.stopPropagation();touches.current.delete(event.pointerId);resetTouchFrame();
   };
@@ -919,6 +940,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
               aria-label="الكتابة بالقلم فقط" onChange={(e) => setPenOnly(e.target.checked)} />القلم فقط · اللمس للتمرير</label>
             <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={pressureEnabled}
               aria-label="حساسية ضغط القلم" onChange={(e) => setPressureEnabled(e.target.checked)} />ضغط القلم</label>
+            <span className="text-xs text-muted-foreground">أولوية القلم: يتوقف اللمس أثناء الكتابة ولمدة قصيرة بعدها.</span>
             <label className="flex items-center gap-2">استجابة الضغط
               <input type="range" aria-label="استجابة ضغط القلم" min={.5} max={1.5} step={.1} value={sensitivity}
                 disabled={!pressureEnabled} onChange={(e) => setSensitivity(Number(e.target.value))} />
@@ -1183,8 +1205,8 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           {activeTransform && <InkTransformHandles source={activeTransform.source} ids={activeTransform.ids} aspect={aspect}
             unitsPerPixel={1000 / (layout.width * displayScale)} draft={transformDraft} error={!!transformPreview?.error}
             onChange={setTransformDraft} onGesture={handleTransformGesture} allowPointer={(event) => {
-              if (event.pointerType === "pen") lastPen.current = Date.now();
-              return !(event.pointerType === "touch" && (penOnly || Date.now() - lastPen.current < 800));
+              if (event.pointerType === "pen") penPriority.current.penMove(performance.now());
+              return !(event.pointerType === "touch" && (penOnly || penPriority.current.blocksTouch(performance.now())));
             }}/>}
           {isDrawing && inkMode === "nodes" && selectedStroke && nodeIndices.length > 0 && <svg
             viewBox={`0 0 1000 ${1000 * aspect}`} preserveAspectRatio="none" data-ink-editor="nodes"
