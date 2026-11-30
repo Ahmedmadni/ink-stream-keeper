@@ -84,18 +84,74 @@ export function moveInk(strokes: InkStroke[], ids: Set<string>, dx: number, dy: 
 }
 
 type Marks = Pick<NotebookPage, "strokes" | "stickers">;
-type Change = { pageId: string; before: Marks; after: Marks };
-/** Bounded, in-memory visual history. Text remains under Tiptap's own undo.
- * Immutable arrays share unchanged samples; nothing is persisted in storage. */
+type Change = { pageId: string; before: Marks; after: Marks; refs: Map<object,number> };
+export const INK_HISTORY_ESTIMATED_BUDGET = 12 * 1024 * 1024;
+const CHANGE_COST=256;
+/** Conservative accounting weights, not JS heap measurements. Shared immutable
+ * sample arrays count once across all retained changes, including redo. */
+function historyRefs(before:Marks,after:Marks):Map<object,number>{
+  const refs=new Map<object,number>();
+  const add=(object:object|undefined,bytes:number)=>{
+    if(object&&!refs.has(object))refs.set(object,bytes);
+  };
+  for(const marks of [before,after]){
+    add(marks.strokes,64+8*marks.strokes.length);
+    add(marks.stickers,64+8*marks.stickers.length);
+    for(const s of marks.strokes){
+      add(s,384);
+      add(s.points,64+48*s.points.length);
+      add(s.controlPoints,64+48*(s.controlPoints?.length??0));
+      add(s.pressures,64+8*(s.pressures?.length??0));
+      add(s.times,64+8*(s.times?.length??0));
+      add(s.controlKnots,64+8*(s.controlKnots?.length??0));
+      add(s.cuts,64+48*(s.cuts?.length??0));
+      add(s.span,64);add(s.offset,64);
+    }
+    for(const sticker of marks.stickers)add(sticker,256);
+  }
+  // Account for references held by each change's accounting map too.
+  return refs;
+}
+/** In-memory visual history, bounded by count and estimated retained data.
+ * Text remains under Tiptap's undo; no notebook content is removed by eviction. */
 export class InkHistory {
   private past: Change[] = [];
   private future: Change[] = [];
-  clear() { this.past = []; this.future = []; }
+  private retained=new Map<object,{count:number;bytes:number}>();
+  private estimated=0;
+  constructor(private readonly budget=INK_HISTORY_ESTIMATED_BUDGET){
+    if(!Number.isSafeInteger(budget)||budget<0)throw Error("Invalid history budget");
+  }
+  private retain(change:Change){
+    this.estimated+=CHANGE_COST+change.refs.size*48;
+    for(const [object,bytes] of change.refs){
+      const prior=this.retained.get(object);
+      if(prior)prior.count++;
+      else{this.retained.set(object,{count:1,bytes});this.estimated+=bytes+64;}
+    }
+  }
+  private release(change:Change){
+    this.estimated-=CHANGE_COST+change.refs.size*48;
+    for(const object of change.refs.keys()){
+      const prior=this.retained.get(object)!;
+      if(--prior.count===0){this.retained.delete(object);this.estimated-=prior.bytes+64;}
+    }
+  }
+  clear(){this.past=[];this.future=[];this.retained.clear();this.estimated=0;}
+  stats(){return {undo:this.past.length,redo:this.future.length,estimatedBytes:this.estimated,budget:this.budget};}
+  forgetPage(pageId:string){
+    const keep=(change:Change)=>{if(change.pageId!==pageId)return true;this.release(change);return false;};
+    this.past=this.past.filter(keep);this.future=this.future.filter(keep);
+  }
   record(pageId: string, before: Marks, after: Marks) {
     if (before.strokes === after.strokes && before.stickers === after.stickers) return;
-    this.past.push({ pageId, before: { strokes: before.strokes, stickers: before.stickers }, after: { strokes: after.strokes, stickers: after.stickers } });
-    this.past = this.past.slice(-48);
-    this.future = [];
+    for(const change of this.future)this.release(change);
+    this.future=[];
+    const change={pageId,before:{strokes:before.strokes,stickers:before.stickers},after:{strokes:after.strokes,stickers:after.stickers},refs:historyRefs(before,after)};
+    this.past.push(change);this.retain(change);
+    while(this.past.length>48||this.estimated>this.budget){
+      const oldest=this.past.shift();if(!oldest)break;this.release(oldest);
+    }
   }
   canUndo(pageId: string) { return this.past.some((c) => c.pageId === pageId); }
   canRedo(pageId: string) { return this.future.some((c) => c.pageId === pageId); }

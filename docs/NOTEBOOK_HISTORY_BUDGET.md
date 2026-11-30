@@ -1,0 +1,3 @@
+# Bounded visual history
+
+Keep the existing 48-change cap and add a 12 MiB estimated retained-data budget across undo and redo. Immutable stroke arrays and sample arrays are counted by identity; approximate weights also cover change maps and stroke/sticker objects. Evict oldest undo changes on record until within budget; an oversized change may not be undoable. Current notebook data remains untouched. Dropping redo, clearing history and deleting a page release the retained references. Undo/redo moves existing records without duplication. Four unit regressions. The budget is an estimate, not measured heap usage; physical tablet memory and latency tests remain pending.

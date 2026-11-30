@@ -734,6 +734,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     if (!current || current.pages.length === 1) { setWarning("لا يمكن حذف آخر صفحة."); return; }
     if (!window.confirm("حذف هذه الصفحة بكل النصوص والرسومات والملصقات؟")) return;
     if (!commit({ ...current, pages: current.pages.filter((p) => p.id !== page.id) })) return;
+    history.current.forgetPage(page.id);
     setIndex(Math.max(0, index - 1));
   };
   const exportPdf = async () => {
