@@ -238,3 +238,51 @@ describe("local note draft isolation", () => {
     expect(store.read()?.draft.content).toBe("آخر حفظ ناجح");
   });
 });
+
+describe("autosave avoids duplicate editor work without weakening recovery",()=>{
+  function countedStore(){
+    let writes=0, fail=false, stored:StoredNoteDraft|null=null;
+    const store:NoteDraftStore={
+      read:()=>stored,
+      write:value=>{writes++;if(fail)throw Error("quota");stored=value;},
+      clearSaved:()=>{stored=null;},
+      discard:()=>{stored=null;},
+    };
+    return {store,writes:()=>writes,fail:(value:boolean)=>{fail=value;}};
+  }
+  test("unchanged clean and dirty emissions do not write or notify",()=>{
+    const counted=countedStore(),controller=new NoteAutosave(base,counted.store,async()=>base,60000);
+    controller.start();let notifications=0;controller.subscribe(()=>{notifications++;});
+    controller.edit({content:base.content});expect(counted.writes()).toBe(0);expect(notifications).toBe(0);
+    controller.edit({content:"large draft"});expect(counted.writes()).toBe(1);expect(notifications).toBe(1);
+    const snapshot=controller.getSnapshot();
+    controller.edit({content:"large draft"});controller.edit({title:base.title});
+    expect(counted.writes()).toBe(1);expect(notifications).toBe(1);expect(controller.getSnapshot()).toBe(snapshot);
+    expect(counted.store.read()?.draft.content).toBe("large draft");controller.stop();
+  });
+  test("real edits publish the correct local failure status in a single notification",()=>{
+    const counted=countedStore(),controller=new NoteAutosave(base,counted.store,async()=>base,60000);
+    controller.start();const notifications:boolean[]=[];controller.subscribe(()=>notifications.push(controller.getSnapshot().localError));
+    counted.fail(true);controller.edit({content:"unsaved"});expect(notifications).toEqual([true]);
+    expect(controller.getSnapshot().draft.content).toBe("unsaved");
+    counted.fail(false);controller.edit({content:"unsaved"});
+    expect(notifications).toEqual([true,false]);expect(counted.writes()).toBe(2);expect(counted.store.read()?.draft.content).toBe("unsaved");
+    controller.stop();
+  });
+  test("duplicate emissions during an in-flight write preserve the acknowledgement and do not rewrite",async()=>{
+    const counted=countedStore(),response=deferred<NoteVersion>();
+    const controller=new NoteAutosave(base,counted.store,()=>response.promise,60000);controller.start();
+    controller.edit({content:"pending"});const pending=controller.flush();
+    const snapshot=controller.getSnapshot();controller.edit({content:"pending"});
+    expect(counted.writes()).toBe(1);expect(controller.getSnapshot()).toBe(snapshot);expect(snapshot.state).toBe("saving");
+    response.resolve(version("pending",1));await pending;expect(controller.getSnapshot().state).toBe("saved");
+    expect(counted.store.read()).toBeNull();controller.stop();
+  });
+  test("duplicate conflict edits keep their conflict and original durable base",async()=>{
+    const counted=countedStore(),controller=new NoteAutosave(base,counted.store,async()=>{throw new NoteConflict(version("remote",1));},60000);
+    controller.start();controller.edit({content:"mine"});await controller.flush();
+    const snapshot=controller.getSnapshot();controller.edit({content:"mine"});
+    expect(controller.getSnapshot()).toBe(snapshot);expect(snapshot.state).toBe("conflict");expect(counted.writes()).toBe(1);
+    expect(counted.store.read()?.base).toEqual(base);controller.stop();
+  });
+});

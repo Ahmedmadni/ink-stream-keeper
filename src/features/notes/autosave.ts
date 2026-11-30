@@ -64,6 +64,8 @@ export class NoteAutosave {
   };
   getSnapshot = () => this.snapshot;
   private update(patch: Partial<NoteSaveSnapshot>) {
+    const keys = Object.keys(patch) as (keyof NoteSaveSnapshot)[];
+    if (keys.every(key => Object.is(this.snapshot[key], patch[key]))) return;
     this.snapshot = { ...this.snapshot, ...patch };
     this.listeners.forEach((listener) => listener());
   }
@@ -82,13 +84,16 @@ export class NoteAutosave {
   discardLocal() {
     this.store.discard();
   }
-  private persist() {
+  private writeDraft(draft: NoteText): boolean {
     try {
-      this.store.write({ draft: this.snapshot.draft, base: this.base });
-      this.update({ localError: false });
+      this.store.write({ draft, base: this.base });
+      return false;
     } catch {
-      this.update({ localError: true });
+      return true;
     }
+  }
+  private persist() {
+    this.update({ localError: this.writeDraft(this.snapshot.draft) });
   }
   private clearSaved(value: NoteText) {
     try {
@@ -108,9 +113,17 @@ export class NoteAutosave {
   edit(patch: Partial<NoteText>) {
     if (!this.active) return;
     const draft = { ...this.snapshot.draft, ...patch };
-    this.update({ draft, state: this.snapshot.state === "conflict" ? "conflict" : "dirty" });
-    // Synchronous persistence means a page close during the debounce keeps input.
-    this.persist();
+    if (sameText(draft, this.snapshot.draft)) {
+      // Duplicate editor emissions must not postpone an already scheduled save.
+      // Preserve explicit retry opportunities after local or remote failures.
+      if (this.snapshot.localError && !["clean", "saved"].includes(this.snapshot.state)) this.persist();
+      if (this.snapshot.state === "error") this.schedule();
+      return;
+    }
+    // Persist synchronously before publishing the edit and its local-save result.
+    // Subscribers must never see the new draft with the previous persistence status.
+    const localError = this.writeDraft(draft);
+    this.update({ draft, localError, state: this.snapshot.state === "conflict" ? "conflict" : "dirty" });
     this.schedule();
   }
   flush = (): Promise<void> => {
