@@ -24,6 +24,8 @@ import {InkAlignmentDialog,type AlignmentSession} from "./InkAlignmentDialog";
 import type {AlignmentPreview} from "./ink-alignment";
 import {shouldCaptureInkSample} from "./ink-capture";
 import { InkMark, InkLayer } from "./InkMark";
+import { InkOpacityControls } from "./InkOpacityControls";
+import { storedInkOpacity } from "./ink-opacity";
 import { StickerArtwork, stickerStyle, ScienceAttribution } from "./StickerArtwork";
 import { shapePoints, type ShapeTool, hitStroke, inkBounds, InkHistory, moveInk as translateInk, type Point, type InkBounds } from "./ink";
 import { eraseInkSegments, inkWorldPoint, inkPoints, visibleRanges } from "./ink-segments";
@@ -131,6 +133,9 @@ export function NotebookWorkspace({
   const [inkMode, setInkMode] = useState<InkMode>("pen");
   const [penColor, setPenColor] = useState("#293648");
   const [penWidth, setPenWidth] = useState(4);
+  const [opacityEnabled,setOpacityEnabled]=useState(false);
+  const [penOpacity,setPenOpacity]=useState(1);
+  const [highlighterOpacity,setHighlighterOpacity]=useState(.34);
   const [penBrush, setPenBrush] = useState<InkStroke["brush"]>(undefined);
   const [smooth, setSmooth] = useState(true);
   const [stabilization, setStabilization] = useState(0);
@@ -448,6 +453,7 @@ export function NotebookWorkspace({
       id: crypto.randomUUID(),
       tool: mode, color: mode === "highlighter" ? "#f2c94c" : penColor,
       width: mode === "highlighter" ? penWidth * 4 : penWidth,
+      ...(group==="draw"&&opacityEnabled?{opacity:storedInkOpacity(mode,mode==="highlighter"?highlighterOpacity:penOpacity)}:{}),
       points: [position], smoothing: group === "shapes" ? false : smooth,
       ...(group === "draw" && mode === "pen" && penBrush ? { brush: penBrush } : {}),
       ...(group === "draw" ? { times: [Math.round(performance.timeOrigin + event.nativeEvent.timeStamp)] } : {}),
@@ -807,6 +813,8 @@ export function NotebookWorkspace({
             ))}
           </div>
           <PenResponsePreview response={sensitivity} width={penWidth} color={penColor} enabled={pressureEnabled} brush={penBrush}/>
+          <InkOpacityControls enabled={opacityEnabled} onEnabled={v=>{finish();setOpacityEnabled(v);if(!v){setPenOpacity(1);setHighlighterOpacity(.34);}}}
+            pen={penOpacity} highlighter={highlighterOpacity} penColor={penColor} onPen={v=>{finish();setPenOpacity(v);}} onHighlighter={v=>{finish();setHighlighterOpacity(v);}}/>
           </div>
           {inkMode === "eraser" && <div className="space-y-2 rounded-xl bg-secondary/50 p-3">
             <label className="flex flex-wrap items-center gap-2 text-sm">عرض الممحاة<input type="range" aria-label="عرض ممحاة المسارات" min={6} max={60} value={eraserWidth} onChange={(e)=>setEraserWidth(Number(e.target.value))}/></label>
