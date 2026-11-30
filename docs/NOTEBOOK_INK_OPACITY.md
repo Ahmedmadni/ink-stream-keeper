@@ -1,0 +1,3 @@
+# Ink opacity foundation
+
+Optional validated stroke opacity (10–100%) leaves legacy pen at 100% and highlighter at 34%. Shared InkMark/InkLayer renders both live ink and notebook previews/PDF, including adjacent split fragments of matching opacity in a single compositing group. Different opacity groups never inherit each other's alpha. Style patch supports explicit reset to legacy defaults, preserving all capture and erase geometry. Three unit regressions. No user-facing control yet; next phase adds capture controls, previews, and PDF/browser checks. Older strict-schema clients may reject notes containing new opacity fields: coordinate rollout across clients before enabling capture.
