@@ -17,6 +17,7 @@ import { PenResponsePreview } from "./PenResponsePreview";
 import { PenFavorites } from "./PenFavorites";
 import { InkColorPalette } from "./InkColorPalette";
 import { QuickFavoritePens } from "./QuickFavoritePens";
+import { readToolSettings,writeToolSettings,clearToolSettings,type ToolSettings } from "./tool-settings";
 import type { PenPreset } from "./pen-favorites";
 import { InkStyleDialog,type InkStyleSession } from "./InkStyleDialog";
 import type { InkStylePreview } from "./ink-style";
@@ -110,15 +111,18 @@ function readInitial(content: string): { book: Notebook | null; error: string } 
   try { return { book: parseNotebook(content), error: "" }; }
   catch { return { book: null, error: "تنسيق صفحات المذكرة غير صالح. لن يتم تعديل بياناتها حتى تُستعاد نسخة صحيحة." }; }
 }
-export function NotebookWorkspace({
-  content, onChange, onAddAttachment, filename, preferenceScope,
-}: {
+type WorkspaceProps = {
   content: string;
   onChange: (html: string) => void;
   onAddAttachment?: (file: File) => void;
   filename: string;
   preferenceScope?: string;
-}) {
+};
+export function NotebookWorkspace(props:WorkspaceProps){return <ScopedNotebookWorkspace key={props.preferenceScope??"no-account"} {...props}/>;}
+function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,preferenceScope}:WorkspaceProps){
+  const [storedTools]=useState(()=>{try{return {value:preferenceScope?readToolSettings(window.localStorage,preferenceScope):null,error:false};}catch{return {value:null,error:true};}});
+  const [rememberTools,setRememberTools]=useState(!!storedTools.value);
+  const [toolSettingsError,setToolSettingsError]=useState(storedTools.error);
   const [initial] = useState(() => readInitial(content));
   const [book, setBook] = useState<Notebook | null>(initial.book);
   const bookRef = useRef<Notebook | null>(initial.book);
@@ -131,16 +135,16 @@ export function NotebookWorkspace({
   const [group, setGroup] = useState<PaletteGroup>("text");
   const [shapeTool, setShapeTool] = useState<ShapeTool>("line");
   const [inkMode, setInkMode] = useState<InkMode>("pen");
-  const [penColor, setPenColor] = useState("#293648");
-  const [penWidth, setPenWidth] = useState(4);
-  const [markerColor,setMarkerColor]=useState("#f2c94c");
-  const [markerWidth,setMarkerWidth]=useState(16);
+  const [penColor, setPenColor] = useState(storedTools.value?.pen.color??"#293648");
+  const [penWidth, setPenWidth] = useState(storedTools.value?.pen.width??4);
+  const [markerColor,setMarkerColor]=useState(storedTools.value?.marker.color??"#f2c94c");
+  const [markerWidth,setMarkerWidth]=useState(storedTools.value?.marker.width??16);
   const [opacityEnabled,setOpacityEnabled]=useState(false);
   const [penOpacity,setPenOpacity]=useState(1);
   const [highlighterOpacity,setHighlighterOpacity]=useState(.34);
-  const [penBrush, setPenBrush] = useState<InkStroke["brush"]>(undefined);
-  const [smooth, setSmooth] = useState(true);
-  const [stabilization, setStabilization] = useState(0);
+  const [penBrush, setPenBrush] = useState<InkStroke["brush"]>(storedTools.value?.pen.brush==="pencil"?"pencil":undefined);
+  const [smooth, setSmooth] = useState(storedTools.value?.pen.smooth??true);
+  const [stabilization, setStabilization] = useState(storedTools.value?.pen.stabilization??0);
   const [focusMode, setFocusMode] = useState(true);
   const [penSettingsOpen,setPenSettingsOpen]=useState(true);
   const [pagePreviews, setPagePreviews] = useState(false);
@@ -148,11 +152,31 @@ export function NotebookWorkspace({
   const liveRef = useRef<InkStroke | null>(null);
   const history = useRef(new InkHistory());
   const gesture = useRef<InkGesture | null>(null);
-  const [penOnly, setPenOnly] = useState(false);
-  const [pressureEnabled, setPressureEnabled] = useState(true);
-  const [sensitivity, setSensitivity] = useState(1);
-  const [eraserWidth, setEraserWidth] = useState(16);
-  const [eraserKind, setEraserKind] = useState<EraserKind>("segment");
+  const [penOnly, setPenOnly] = useState(storedTools.value?.penOnly??false);
+  const [pressureEnabled, setPressureEnabled] = useState(storedTools.value?.pen.pressureEnabled??true);
+  const [sensitivity, setSensitivity] = useState(storedTools.value?.pen.sensitivity??1);
+  const [eraserWidth, setEraserWidth] = useState(storedTools.value?.eraser.width??16);
+  const [eraserKind, setEraserKind] = useState<EraserKind>(storedTools.value?.eraser.kind??"segment");
+  const currentTools:ToolSettings={version:1,pen:{color:penColor,width:penWidth,brush:penBrush??"solid",smooth,stabilization,pressureEnabled,sensitivity},marker:{color:markerColor,width:markerWidth},eraser:{width:eraserWidth,kind:eraserKind},penOnly};
+  const toolsSnapshot=JSON.stringify(currentTools);
+  const lastToolsSnapshot=useRef(storedTools.value?JSON.stringify(storedTools.value):"");
+  useEffect(()=>{
+    if(!rememberTools||!preferenceScope||lastToolsSnapshot.current===toolsSnapshot)return;
+    try{
+      // Another tab may have disabled remembering; never recreate its removed settings.
+      if(lastToolsSnapshot.current&&!readToolSettings(window.localStorage,preferenceScope)){setRememberTools(false);return;}
+      writeToolSettings(window.localStorage,preferenceScope,JSON.parse(toolsSnapshot));
+      lastToolsSnapshot.current=toolsSnapshot;setToolSettingsError(false);
+    }catch{setToolSettingsError(true);}
+  },[rememberTools,preferenceScope,toolsSnapshot]);
+  const toggleRememberTools=(enabled:boolean)=>{
+    if(!preferenceScope)return;
+    try{
+      if(enabled){writeToolSettings(window.localStorage,preferenceScope,currentTools);lastToolsSnapshot.current=toolsSnapshot;}
+      else {clearToolSettings(window.localStorage,preferenceScope);lastToolsSnapshot.current="";}
+      setRememberTools(enabled);setToolSettingsError(false);
+    }catch{setToolSettingsError(true);}
+  };
   const [erasePreview, setErasePreview] = useState<InkStroke[] | null>(null);
   const [eraserPoint, setEraserPoint] = useState<Point | null>(null);
   const [erased, setErased] = useState<Set<string>>(new Set());
@@ -774,6 +798,11 @@ export function NotebookWorkspace({
             </label>
           </div>}
           <div id="notebook-pen-settings" hidden={!penSettingsOpen} className={penSettingsOpen?"space-y-2":"hidden"}>
+          {preferenceScope&&<div className="rounded-xl border border-border p-2 text-xs">
+            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" aria-label="تذكر إعدادات أدوات الكتابة" checked={rememberTools} onChange={e=>toggleRememberTools(e.target.checked)}/>تذكّر إعدادات أدوات الكتابة على هذا الجهاز</label>
+            <p className="text-muted-foreground">يستعيد اللون والسمك والخامة والضغط والمظلل والممحاة للحساب الحالي. لا يحفظ إذن الشفافية التجريبية.</p>
+            {toolSettingsError&&<><p role="alert" className="mt-1 text-destructive">تعذر حفظ أو قراءة إعدادات الأدوات. يمكنك متابعة الكتابة.</p><button type="button" className="min-h-11 underline" onClick={()=>toggleRememberTools(false)}>مسح إعدادات الأدوات المحفوظة</button></>}
+          </div>}
           {preferenceScope && <PenFavorites key={preferenceScope} scope={preferenceScope}
             value={{color:penColor,width:penWidth,brush:penBrush??"solid",smooth,stabilization,pressureEnabled,sensitivity}}
             onUse={useFavoritePen}/>}

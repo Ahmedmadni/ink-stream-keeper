@@ -72,6 +72,28 @@ async function checkPenFavorites(page,readSaved){
   assert.equal(await page.evaluate(key=>localStorage.getItem(key),otherKey),others);
   assert.equal(await page.evaluate(()=>localStorage.getItem("pen-favorites-unrelated-fixture")),"keep");
   assert.deepEqual(await paths(),before);assert.equal(readSaved(),unchanged);
+  const remember=page.getByLabel("تذكر إعدادات أدوات الكتابة",{exact:true});
+  assert.equal(await remember.isChecked(),false);
+  await remember.check();
+  await page.getByRole("button",{name:"مظلل",exact:true}).click();
+  await page.getByLabel("لون المظلل",{exact:true}).fill("#86efac");
+  await page.getByLabel("سمك المظلل",{exact:true}).fill("27");
+  await page.getByRole("button",{name:"قلم",exact:true}).click();
+  await page.getByLabel("لون قلم الدفتر",{exact:true}).fill("#654321");
+  await width.fill("7");
+  const settingsKey=key.replace(":pen-favorites:",":tool-settings:");
+  await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)||"null")?.pen.width===7,settingsKey);
+  await page.reload();await page.getByRole("tab",{name:"صفحة 2",exact:true}).click();
+  await page.getByRole("tab",{name:"أقلام",exact:true}).click();
+  assert.equal(await remember.isChecked(),true);
+  assert.equal(await width.inputValue(),"7");assert.equal(await page.getByLabel("لون قلم الدفتر",{exact:true}).inputValue(),"#654321");
+  assert.equal(await page.getByLabel("تفعيل عتامة الحبر التجريبية",{exact:true}).isChecked(),false);
+  await page.getByRole("button",{name:"مظلل",exact:true}).click();
+  assert.equal(await page.getByLabel("لون المظلل",{exact:true}).inputValue(),"#86efac");
+  assert.equal(await page.getByLabel("سمك المظلل",{exact:true}).inputValue(),"27");
+  await remember.uncheck();assert.equal(await page.evaluate(k=>localStorage.getItem(k),settingsKey),null);
+  assert.deepEqual(await paths(),before);assert.equal(readSaved(),unchanged);
   await page.getByRole("button",{name:"قلم سلس",exact:true}).click();
+  await page.getByLabel("لون قلم الدفتر",{exact:true}).fill("#293648");
 }
 module.exports={checkPenFavorites};
