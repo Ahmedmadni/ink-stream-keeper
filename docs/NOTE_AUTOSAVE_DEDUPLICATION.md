@@ -1,0 +1,3 @@
+# Deduplicated note autosave
+
+Ignore identical editor emissions when local persistence is healthy. They no longer rewrite immutable draft revisions, notify subscribers, reset debounce, or change in-flight state. Real edits still synchronously persist before publishing the draft and its actual persistence status together. Failed local writes can retry on repeated dirty input, and remote error retries remain available. No changes to server CAS, conflict resolution, tab/account isolation or durable storage format. Four unit regressions added; CI and device-level latency measurements pending. No quantitative speed claim.
