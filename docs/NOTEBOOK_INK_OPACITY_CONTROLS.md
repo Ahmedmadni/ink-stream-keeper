@@ -1,0 +1,3 @@
+# Ink opacity controls
+
+Adds separate per-session pen and highlighter opacity controls, with live swatches and reset to 100% and 34% respectively. Capture uses the shared optional opacity only for new drawing strokes, and legacy defaults are omitted. Controls are disabled by default, require explicit session opt-in and warn about older strict clients. Turning controls off resets future drawing defaults, not existing strokes. Pen favorites retain their existing schema and do not store opacity yet. Browser regression verifies the defaults, independent controls, a new translucent stroke, disable, reload, and unchanged later legacy capture. Actual cross-device rollout and tablet/PDF visual acceptance remain pending.

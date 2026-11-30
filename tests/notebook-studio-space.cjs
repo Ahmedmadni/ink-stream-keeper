@@ -71,6 +71,15 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   await page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true}).click();
   assert.ok(await page.getByRole("button",{name:"قلم سلس",exact:true}).isVisible());
   assert.equal(await page.getByLabel("سمك قلم الدفتر",{exact:true}).inputValue(),initialWidth);
+  const opacitySwitch=page.getByLabel("تفعيل عتامة الحبر التجريبية",{exact:true});
+  assert.equal(await opacitySwitch.isChecked(),false);
+  await opacitySwitch.check();
+  const penAlpha=page.getByLabel("عتامة القلم",{exact:true}),markerAlpha=page.getByLabel("عتامة المظلل",{exact:true});
+  assert.equal(await penAlpha.inputValue(),"100");assert.equal(await markerAlpha.inputValue(),"34");
+  await penAlpha.fill("65");await markerAlpha.fill("50");
+  assert.equal(await penAlpha.inputValue(),"65");
+  await page.getByRole("button",{name:"إعادة عتامة المظلل الافتراضية",exact:true}).click();
+  assert.equal(await markerAlpha.inputValue(),"34");assert.equal(await penAlpha.inputValue(),"65");
   const canvas = page.getByRole("img", { name: "مساحة الرسم بالقلم", exact: true });
   await canvas.scrollIntoViewIfNeeded(); const box = await canvas.boundingBox();
   const bar = await page.getByRole("navigation", { name: "شريط صفحات المذكرة", exact: true }).boundingBox();
@@ -78,6 +87,9 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   await page.mouse.move(x,y); await page.mouse.down();
   await page.mouse.move(x+20,y+10,{steps:4});await page.mouse.move(x+40,y-10,{steps:4});await page.mouse.move(x+80,y+10,{steps:5});await page.mouse.up();
   const ink=page.locator('[data-notebook-paper] path[data-stroke-id]');const d=await ink.first().getAttribute("d");
+  assert.equal(await ink.first().getAttribute("opacity"),"0.65");
+  await opacitySwitch.uncheck();
+  assert.equal(await ink.first().getAttribute("opacity"),"0.65","disabling controls must not alter saved strokes");
   await page.getByRole("button",{name:"تراجع سريع",exact:true}).click();assert.equal(await ink.count(),0);
   await page.getByRole("button",{name:"إعادة سريعة",exact:true}).click();assert.equal(await ink.first().getAttribute("d"),d);
   await page.getByRole("button",{name:"وضع التركيز",exact:true}).click();
@@ -88,8 +100,8 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   await page.screenshot({path:artifacts+"/studio-focus-tablet.png"});
   await page.getByRole("status").filter({hasText:/^(تم الحفظ في الخادم|محفوظة في الخادم)$/}).waitFor({timeout:20000});
   const book=JSON.parse(Buffer.from(readSaved().match(/data-json="([^"]+)"/)[1],"base64").toString());
-  const stroke=book.pages.at(-1).strokes[0];assert.equal(stroke.controlPoints.length,stroke.points.length);assert.notDeepEqual(stroke.controlPoints,stroke.points);assert.equal(stroke.times.length,stroke.points.length);
-  await page.reload();await page.getByRole("tab",{name:"صفحة 2",exact:true}).click();assert.equal(await ink.first().getAttribute("d"),d);
+  const stroke=book.pages.at(-1).strokes[0];assert.equal(stroke.opacity,.65);assert.equal(stroke.controlPoints.length,stroke.points.length);assert.notDeepEqual(stroke.controlPoints,stroke.points);assert.equal(stroke.times.length,stroke.points.length);
+  await page.reload();await page.getByRole("tab",{name:"صفحة 2",exact:true}).click();assert.equal(await ink.first().getAttribute("d"),d);assert.equal(await ink.first().getAttribute("opacity"),"0.65");
   assert.ok(await page.locator('[data-notebook-paper] [aria-label="ملصق fl-stethoscope"] svg path').count()>0);
   await page.getByRole("tab",{name:"أقلام",exact:true}).click();
   const preview=page.getByRole("img",{name:"معاينة توضيحية لاستجابة الضغط",exact:true}).locator("path");
@@ -107,7 +119,7 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   const pressuredPath=await ink.last().getAttribute("d");
   await page.getByRole("status").filter({hasText:/^(تم الحفظ في الخادم|محفوظة في الخادم)$/}).waitFor({timeout:20000});
   const saved=JSON.parse(Buffer.from(readSaved().match(/data-json="([^"]+)"/)[1],"base64").toString()).pages.at(-1).strokes.at(-1);
-  assert.equal(saved.pressureResponse,.6);assert.ok(Math.abs(saved.pressures[0]-.2)<1e-6,"raw .2 must not be replaced with pow(.2,.6)");
+  assert.equal(saved.opacity,undefined);assert.equal(saved.pressureResponse,.6);assert.ok(Math.abs(saved.pressures[0]-.2)<1e-6,"raw .2 must not be replaced with pow(.2,.6)");
   assert.ok(saved.pressures.some(p=>Math.abs(p-.8)<1e-6));
   assert.ok(saved.pressures.some(p=>Math.abs(p-.1)<1e-6));
   await page.getByRole("button",{name:"ضغط قوي",exact:true}).click();
