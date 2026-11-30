@@ -16,6 +16,8 @@ import { stabilizePen } from "./pen-stabilizer";
 import { PenResponsePreview } from "./PenResponsePreview";
 import { PenFavorites } from "./PenFavorites";
 import { InkColorPalette } from "./InkColorPalette";
+import { QuickFavoritePens } from "./QuickFavoritePens";
+import type { PenPreset } from "./pen-favorites";
 import { InkStyleDialog,type InkStyleSession } from "./InkStyleDialog";
 import type { InkStylePreview } from "./ink-style";
 import {InkAlignmentDialog,type AlignmentSession} from "./InkAlignmentDialog";
@@ -647,6 +649,10 @@ export function NotebookWorkspace({
     } finally { setExporting(false); }
   };
 
+  const useFavoritePen=(pen:PenPreset)=>{
+    finish();setInkMode("pen");setPenColor(pen.color);setPenWidth(pen.width);setPenBrush(pen.brush==="solid"?undefined:pen.brush);
+    setSmooth(pen.smooth);setStabilization(pen.stabilization);setPressureEnabled(pen.pressureEnabled);setSensitivity(pen.sensitivity);
+  };
   const controlCls = (active: boolean) => "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed " +
     (active ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-accent");
   return (
@@ -763,8 +769,7 @@ export function NotebookWorkspace({
           <div id="notebook-pen-settings" hidden={!penSettingsOpen} className={penSettingsOpen?"space-y-2":"hidden"}>
           {preferenceScope && <PenFavorites key={preferenceScope} scope={preferenceScope}
             value={{color:penColor,width:penWidth,brush:penBrush??"solid",smooth,stabilization,pressureEnabled,sensitivity}}
-            onUse={(pen)=>{finish();setInkMode("pen");setPenColor(pen.color);setPenWidth(pen.width);setPenBrush(pen.brush==="solid"?undefined:pen.brush);
-              setSmooth(pen.smooth);setStabilization(pen.stabilization);setPressureEnabled(pen.pressureEnabled);setSensitivity(pen.sensitivity);}}/>}
+            onUse={useFavoritePen}/>}
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="space-y-2 rounded-xl border border-border bg-secondary/30 p-3">
               <h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground"><PenLine className="size-4"/>أقلام الكتابة</h3>
@@ -1132,7 +1137,7 @@ export function NotebookWorkspace({
         }}/>}
       <nav className="min-w-0 w-full max-w-full overflow-hidden rounded-2xl border border-border bg-card/95 p-2 shadow-sm"
         aria-label="شريط صفحات المذكرة">
-        {!focusMode && group === "draw" && <div className="mb-2 flex w-full min-w-0 max-w-full items-center gap-1 overflow-x-auto border-b border-border pb-2 [&>button]:min-w-11 [&>button]:shrink-0" role="group" aria-label="أدوات القلم السريعة">
+        {!focusMode && group === "draw" && <div className="mb-2 flex w-full min-w-0 max-w-full items-center gap-1 overflow-x-auto border-b border-border pb-2 [&>button]:min-w-11 [&>button]:shrink-0" role="group" aria-label="أدوات القلم السريعة" style={{contain:"inline-size"}}>
           {transformSession ? <>
             <button type="button" className={controlCls(true)} aria-label="تطبيق التحويل السريع" disabled={transformDragging || !transformPreview?.changed || !!transformPreview.error}
               onClick={() => { if (transformPreview) applyTransform(transformPreview); }}><Check className="size-4"/>تطبيق</button>
@@ -1150,6 +1155,7 @@ export function NotebookWorkspace({
             <option value="segment">مسح جزء</option><option value="stroke">مسار كامل</option>
           </select>}
           {inkMode !== "nodes" && <button type="button" className={controlCls(inkMode === "select")} aria-label="التحديد السريع" title="التحديد والتحريك" aria-pressed={inkMode==="select"} onClick={() => { finish(); setInkMode("select"); }}><MousePointer2 className="size-4"/></button>}
+          {!penSettingsOpen&&inkMode!=="nodes"&&preferenceScope&&<QuickFavoritePens key={preferenceScope} scope={preferenceScope} onUse={useFavoritePen}/>}
           {!penSettingsOpen&&inkMode!=="nodes"&&<div className="flex shrink-0 items-center gap-1 border-s border-border ps-2" role="group" aria-label="خصائص القلم الأساسية">
             <input type="color" aria-label="لون قلم الدفتر" title="لون القلم" value={penColor} onChange={e=>{finish();setPenColor(e.target.value);}} className="size-11 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"/>
             <InkColorPalette key={preferenceScope??"local"} scope={preferenceScope} value={penColor} onChange={color=>{finish();setPenColor(color);}}/>
