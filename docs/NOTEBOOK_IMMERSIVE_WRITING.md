@@ -1,0 +1,3 @@
+# Immersive notebook writing
+
+Separate native Fullscreen API mode, offered only when supported, retains the mounted notebook and current page. Dedicated text/pen/highlighter/eraser and undo/redo controls, existing page navigation, sticky navigation, and explicit exit. Existing focus mode is preserved on exit. Advanced tool dialogs are not opened in fullscreen because body-level portals may be outside the fullscreen subtree. Unsupported/denied fullscreen retains ordinary focus mode. Browser test checks supported entry, tool switching, page strip, exit and unchanged ink. Actual Android WebView/tablet capability and physical use remain unverified.
