@@ -41,11 +41,11 @@ export function createNoteDraftStore(
 ): NoteDraftStore {
   const prefix = `${PREFIX}${encodeURIComponent(userId)}:${encodeURIComponent(noteId)}:`;
   let ownKey: string | null = null;
-  let recovered: { key: string; revision: string } | null = null;
+  let ownRaw: string | null = null;
+  let recovered: { key: string; revision: string; raw:string } | null = null;
   const removeRecovered = () => {
     if (!recovered) return;
-    const record = parse(storage.getItem(recovered.key), userId, noteId);
-    if (record?.revision === recovered.revision) storage.removeItem(recovered.key);
+    if (storage.getItem(recovered.key) === recovered.raw) storage.removeItem(recovered.key);
     recovered = null;
   };
   return {
@@ -54,10 +54,13 @@ export function createNoteDraftStore(
       for (let i = 0; i < storage.length; i++) {
         const candidateKey = storage.key(i);
         if (!candidateKey?.startsWith(prefix)) continue;
-        const candidate = parse(storage.getItem(candidateKey), userId, noteId);
-        if (candidate && (!latest || candidate.savedAt >= latest.savedAt)) {
+        const raw=storage.getItem(candidateKey);
+        if(raw===null)continue; // Another tab may have removed an acknowledged revision.
+        const candidate = parse(raw, userId, noteId);
+        if(!candidate||!candidateKey.endsWith(":"+candidate.revision))throw Error("Invalid local draft revision");
+        if (!latest || candidate.savedAt >= latest.savedAt) {
           latest = candidate;
-          if (!ownKey) recovered = { key: candidateKey, revision: candidate.revision };
+          if (!ownKey) recovered = { key: candidateKey, revision: candidate.revision, raw };
         }
       }
       return latest;
@@ -73,15 +76,20 @@ export function createNoteDraftStore(
       };
       // Immutable revision keys make cleanup safe even across browser tabs.
       const nextKey = `${prefix}${tabId}:${record.revision}`;
-      storage.setItem(nextKey, JSON.stringify(record));
-      if (ownKey) storage.removeItem(ownKey);
-      ownKey = nextKey;
+      const raw=JSON.stringify(record);
+      storage.setItem(nextKey, raw);
+      // Verify the exact stored revision before releasing the last durable copy.
+      if(storage.getItem(nextKey)!==raw)throw Error("Local draft readback mismatch");
+      const previousKey=ownKey,previousRaw=ownRaw;
+      ownKey=nextKey;ownRaw=raw;
+      if(previousKey&&storage.getItem(previousKey)===previousRaw)storage.removeItem(previousKey);
     },
     clearSaved(value) {
-      const record = ownKey ? parse(storage.getItem(ownKey), userId, noteId) : null;
+      const current=ownKey?storage.getItem(ownKey):null;
+      const record = current!==null&&current===ownRaw ? parse(current, userId, noteId) : null;
       if (record && sameText(record.draft, value) && ownKey) {
         storage.removeItem(ownKey);
-        ownKey = null;
+        ownKey = null;ownRaw=null;
         // The acknowledged edit supersedes the exact revision we recovered.
         removeRecovered();
       }
@@ -91,8 +99,8 @@ export function createNoteDraftStore(
       }
     },
     discard() {
-      if (ownKey) storage.removeItem(ownKey);
-      ownKey = null;
+      if (ownKey&&storage.getItem(ownKey)===ownRaw) storage.removeItem(ownKey);
+      ownKey = null;ownRaw=null;
       removeRecovered();
     },
   };
