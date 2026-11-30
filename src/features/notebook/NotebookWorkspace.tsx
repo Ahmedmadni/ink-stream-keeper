@@ -133,6 +133,8 @@ export function NotebookWorkspace({
   const [inkMode, setInkMode] = useState<InkMode>("pen");
   const [penColor, setPenColor] = useState("#293648");
   const [penWidth, setPenWidth] = useState(4);
+  const [markerColor,setMarkerColor]=useState("#f2c94c");
+  const [markerWidth,setMarkerWidth]=useState(16);
   const [opacityEnabled,setOpacityEnabled]=useState(false);
   const [penOpacity,setPenOpacity]=useState(1);
   const [highlighterOpacity,setHighlighterOpacity]=useState(.34);
@@ -451,8 +453,8 @@ export function NotebookWorkspace({
     const pressured = group === "draw" && mode === "pen" && pressureEnabled && event.pointerType === "pen";
     liveRef.current = {
       id: crypto.randomUUID(),
-      tool: mode, color: mode === "highlighter" ? "#f2c94c" : penColor,
-      width: mode === "highlighter" ? penWidth * 4 : penWidth,
+      tool: mode, color: mode === "highlighter" ? markerColor : penColor,
+      width: mode === "highlighter" ? markerWidth : penWidth,
       ...(group==="draw"&&opacityEnabled?{opacity:storedInkOpacity(mode,mode==="highlighter"?highlighterOpacity:penOpacity)}:{}),
       points: [position], smoothing: group === "shapes" ? false : smooth,
       ...(group === "draw" && mode === "pen" && penBrush ? { brush: penBrush } : {}),
@@ -755,16 +757,16 @@ export function NotebookWorkspace({
             <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenSettingsOpen(v=>!v);}}>
               <Brush className="size-4" aria-hidden="true"/>{penSettingsOpen?"طي إعدادات القلم":"إعدادات القلم"}
             </button>
-            <div className="flex shrink-0 items-center gap-1"><InkColorPalette key={preferenceScope??"local"} scope={preferenceScope} value={penColor} onChange={color=>{finish();setPenColor(color);}}/></div>
+            <div className="flex shrink-0 items-center gap-1"><InkColorPalette key={(preferenceScope??"local")+":"+(inkMode==="highlighter"?"marker":"pen")} scope={preferenceScope} tool={inkMode==="highlighter"?"highlighter":"pen"} value={inkMode==="highlighter"?markerColor:penColor} onChange={color=>{finish();if(inkMode==="highlighter")setMarkerColor(color);else setPenColor(color);}}/></div>
           </div>
           {penSettingsOpen&&<div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="خصائص القلم الأساسية">
-            <label className="flex items-center gap-2">لون القلم
-              <input type="color" aria-label="لون قلم الدفتر" value={penColor} onChange={(e) => setPenColor(e.target.value)} />
+            <label className="flex items-center gap-2">{inkMode==="highlighter"?"لون المظلل":"لون القلم"}
+              <input type="color" aria-label={inkMode==="highlighter"?"لون المظلل":"لون قلم الدفتر"} value={inkMode==="highlighter"?markerColor:penColor} onChange={e=>{finish();if(inkMode==="highlighter")setMarkerColor(e.target.value);else setPenColor(e.target.value);}} />
             </label>
             <label className="flex min-w-0 items-center gap-2">السمك
-              <input type="range" className="w-24 max-w-full accent-primary" aria-label="سمك قلم الدفتر" min={1} max={10} value={penWidth}
-                onChange={(e) => setPenWidth(Number(e.target.value))} />
-              <span>{penWidth}</span>
+              <input type="range" className="w-24 max-w-full accent-primary" aria-label={inkMode==="highlighter"?"سمك المظلل":"سمك قلم الدفتر"} min={inkMode==="highlighter"?4:1} max={inkMode==="highlighter"?40:10} value={inkMode==="highlighter"?markerWidth:penWidth}
+                onChange={e=>{finish();if(inkMode==="highlighter")setMarkerWidth(Number(e.target.value));else setPenWidth(Number(e.target.value));}} />
+              <span>{inkMode==="highlighter"?markerWidth:penWidth}</span>
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={smooth} onChange={(e) => setSmooth(e.target.checked)} />
@@ -814,7 +816,7 @@ export function NotebookWorkspace({
           </div>
           <PenResponsePreview response={sensitivity} width={penWidth} color={penColor} enabled={pressureEnabled} brush={penBrush}/>
           <InkOpacityControls enabled={opacityEnabled} onEnabled={v=>{finish();setOpacityEnabled(v);if(!v){setPenOpacity(1);setHighlighterOpacity(.34);}}}
-            pen={penOpacity} highlighter={highlighterOpacity} penColor={penColor} onPen={v=>{finish();setPenOpacity(v);}} onHighlighter={v=>{finish();setHighlighterOpacity(v);}}/>
+            pen={penOpacity} highlighter={highlighterOpacity} penColor={penColor} markerColor={markerColor} onPen={v=>{finish();setPenOpacity(v);}} onHighlighter={v=>{finish();setHighlighterOpacity(v);}}/>
           </div>
           {inkMode === "eraser" && <div className="space-y-2 rounded-xl bg-secondary/50 p-3">
             <label className="flex flex-wrap items-center gap-2 text-sm">عرض الممحاة<input type="range" aria-label="عرض ممحاة المسارات" min={6} max={60} value={eraserWidth} onChange={(e)=>setEraserWidth(Number(e.target.value))}/></label>
@@ -1164,8 +1166,8 @@ export function NotebookWorkspace({
           {inkMode !== "nodes" && <button type="button" className={controlCls(inkMode === "select")} aria-label="التحديد السريع" title="التحديد والتحريك" aria-pressed={inkMode==="select"} onClick={() => { finish(); setInkMode("select"); }}><MousePointer2 className="size-4"/></button>}
           {!penSettingsOpen&&inkMode!=="nodes"&&preferenceScope&&<QuickFavoritePens key={preferenceScope} scope={preferenceScope} onUse={useFavoritePen}/>}
           {!penSettingsOpen&&inkMode!=="nodes"&&<div className="flex shrink-0 items-center gap-1 border-s border-border ps-2" role="group" aria-label="خصائص القلم الأساسية">
-            <input type="color" aria-label="لون قلم الدفتر" title="لون القلم" value={penColor} onChange={e=>{finish();setPenColor(e.target.value);}} className="size-11 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"/>
-            <label className="flex shrink-0 items-center gap-1 text-xs"><span className="sr-only">السمك</span><input type="range" aria-label="سمك قلم الدفتر" title="سمك القلم" min={1} max={10} value={penWidth} onChange={e=>{finish();setPenWidth(Number(e.target.value));}} className="w-20 accent-primary"/><output className="w-5 text-center tabular-nums">{penWidth}</output></label>
+            <input type="color" aria-label={inkMode==="highlighter"?"لون المظلل":"لون قلم الدفتر"} title={inkMode==="highlighter"?"لون المظلل":"لون القلم"} value={inkMode==="highlighter"?markerColor:penColor} onChange={e=>{finish();if(inkMode==="highlighter")setMarkerColor(e.target.value);else setPenColor(e.target.value);}} className="size-11 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"/>
+            <label className="flex shrink-0 items-center gap-1 text-xs"><span className="sr-only">السمك</span><input type="range" aria-label={inkMode==="highlighter"?"سمك المظلل":"سمك قلم الدفتر"} title={inkMode==="highlighter"?"سمك المظلل":"سمك القلم"} min={inkMode==="highlighter"?4:1} max={inkMode==="highlighter"?40:10} value={inkMode==="highlighter"?markerWidth:penWidth} onChange={e=>{finish();if(inkMode==="highlighter")setMarkerWidth(Number(e.target.value));else setPenWidth(Number(e.target.value));}} className="w-20 accent-primary"/><output className="w-5 text-center tabular-nums">{inkMode==="highlighter"?markerWidth:penWidth}</output></label>
             <button type="button" aria-label="تنعيم المسارات الجديدة" title="تنعيم المسارات الجديدة" aria-pressed={smooth} className={controlCls(smooth)+" min-w-11 shrink-0"} onClick={()=>{finish();setSmooth(v=>!v);}}><Waypoints className="size-4"/></button>
           </div>}
           {inkMode === "nodes" && selectedStroke && <>

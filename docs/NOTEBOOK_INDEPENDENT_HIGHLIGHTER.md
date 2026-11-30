@@ -1,0 +1,3 @@
+# Independent highlighter settings
+
+Highlighter now owns its color and width (default #f2c94c and 16, adjustable 4–40). Pen width remains 1–10. Full and compact controls switch by selected tool and reuse the same color palette, including shared account-local color favorites. The opacity preview uses the selected marker color. No new persisted fields or changes to saved strokes; tool settings are session-only. Browser regression verifies defaults, distinct colors and widths, and retention through tool switching. The feature is stacked on the pending opacity controls and must pass integrated CI.

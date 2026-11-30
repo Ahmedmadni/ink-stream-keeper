@@ -53,8 +53,20 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   await quickTools.getByRole("button",{name:"المظلل السريع",exact:true}).click();
   assert.equal(await page.getByRole("button",{name:"مظلل",exact:true}).getAttribute("aria-pressed"),"true");
   assert.equal(await quickTools.getByRole("button",{name:"المظلل السريع",exact:true}).getAttribute("aria-pressed"),"true");
+  const markerWidth=quickTools.getByLabel("سمك المظلل",{exact:true});
+  const markerColor=quickTools.getByLabel("لون المظلل",{exact:true});
+  assert.equal(await markerWidth.inputValue(),"16");
+  assert.equal(await markerColor.inputValue(),"#f2c94c");
+  await markerWidth.fill("25");await markerColor.fill("#86efac");
+  assert.ok(await page.getByRole("button",{name:"فتح باليتة ألوان المظلل",exact:true}).isVisible());
+
   await quickTools.getByRole("button",{name:"القلم السريع",exact:true}).click();
+  assert.equal(await quickTools.getByLabel("لون قلم الدفتر",{exact:true}).inputValue(),priorColor);
   const quickWidth=quickTools.getByLabel("سمك قلم الدفتر",{exact:true});
+  assert.equal(await quickWidth.inputValue(),initialWidth);
+  await quickTools.getByRole("button",{name:"المظلل السريع",exact:true}).click();
+  assert.equal(await markerWidth.inputValue(),"25");assert.equal(await markerColor.inputValue(),"#86efac");
+  await quickTools.getByRole("button",{name:"القلم السريع",exact:true}).click();
   await quickWidth.focus();await page.keyboard.press("End");
   assert.equal(await quickWidth.inputValue(),"10");
   await quickWidth.fill(initialWidth);

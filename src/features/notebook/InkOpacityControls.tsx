@@ -1,12 +1,12 @@
 import {defaultInkOpacity} from "./ink-opacity";
-type Props={enabled:boolean;onEnabled:(v:boolean)=>void;pen:number;highlighter:number;penColor:string;onPen:(v:number)=>void;onHighlighter:(v:number)=>void};
-export function InkOpacityControls({enabled,onEnabled,pen,highlighter,penColor,onPen,onHighlighter}:Props){
+type Props={enabled:boolean;onEnabled:(v:boolean)=>void;pen:number;highlighter:number;penColor:string;markerColor:string;onPen:(v:number)=>void;onHighlighter:(v:number)=>void};
+export function InkOpacityControls({enabled,onEnabled,pen,highlighter,penColor,markerColor,onPen,onHighlighter}:Props){
  return <fieldset className="min-w-0 space-y-2 rounded-xl border border-border p-2">
   <legend className="px-1 text-sm font-semibold">عتامة الحبر</legend>
   <label className="flex min-h-11 items-center gap-2 text-xs"><input type="checkbox" checked={enabled} onChange={e=>onEnabled(e.target.checked)} aria-label="تفعيل عتامة الحبر التجريبية"/>تفعيل التحكم في العتامة لهذه الجلسة</label>
   <p className="text-xs text-muted-foreground">حدّث التطبيق على جميع أجهزتك أولًا؛ المذكرات التي تحتوي عتامة مخصصة قد لا تُفتح في الإصدارات القديمة. لا تتغير الكتابة السابقة.</p>
   {enabled&&<div className="space-y-2">
-    {([{tool:"pen",label:"القلم",value:pen,color:penColor,change:onPen},{tool:"highlighter",label:"المظلل",value:highlighter,color:"#f2c94c",change:onHighlighter}] as const).map(({tool,label,value,color,change})=>
+    {([{tool:"pen",label:"القلم",value:pen,color:penColor,change:onPen},{tool:"highlighter",label:"المظلل",value:highlighter,color:markerColor,change:onHighlighter}] as const).map(({tool,label,value,color,change})=>
       <div key={tool} className="min-w-0 rounded-lg border border-border p-2">
         <div className="flex items-center justify-between gap-1 text-xs"><span>عتامة {label}</span><output aria-label={"نسبة عتامة "+label}>{Math.round(value*100)}%</output></div>
         <div className="flex min-w-0 items-center gap-2">
