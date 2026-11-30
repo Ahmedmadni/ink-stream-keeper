@@ -33,12 +33,15 @@ async function checkPenFavorites(page,readSaved){
   assert.equal(await page.getByRole("button",{name:"قلم رصاص",exact:true}).getAttribute("aria-pressed"),"true");
   await page.getByRole("button",{name:"طي إعدادات القلم",exact:true}).click();
   const quick=page.getByRole("group",{name:"الأقلام المفضلة السريعة",exact:true});
+  const openQuick=()=>page.getByRole("button",{name:"فتح الأقلام المفضلة السريعة",exact:true}).click();
+  await openQuick();
   await quick.getByRole("button",{name:"القلم المفضل السريع 2",exact:true}).click();
   assert.equal(await page.getByLabel("سمك قلم الدفتر",{exact:true}).inputValue(),"3");
-  await quick.getByRole("button",{name:"القلم المفضل السريع 1",exact:true}).click();
+  await openQuick();await quick.getByRole("button",{name:"القلم المفضل السريع 1",exact:true}).click();
   assert.equal(await page.getByLabel("سمك قلم الدفتر",{exact:true}).inputValue(),"10");
   assert.equal(await page.getByLabel("لون قلم الدفتر",{exact:true}).inputValue(),"#1a2b3c");
-  assert.ok(await quick.getByRole("button",{name:"القلم المفضل السريع 3",exact:true}).isDisabled());
+  await openQuick();assert.ok(await quick.getByRole("button",{name:"القلم المفضل السريع 3",exact:true}).isDisabled());
+  await page.keyboard.press("Escape");
   await page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true}).click();
   assert.equal(await quick.count(),0);
   assert.deepEqual(await paths(),before);
