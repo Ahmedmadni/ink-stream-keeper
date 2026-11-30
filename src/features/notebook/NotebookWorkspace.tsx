@@ -17,6 +17,8 @@ import { PenResponsePreview } from "./PenResponsePreview";
 import { PenFavorites } from "./PenFavorites";
 import { InkStyleDialog,type InkStyleSession } from "./InkStyleDialog";
 import type { InkStylePreview } from "./ink-style";
+import {InkAlignmentDialog,type AlignmentSession} from "./InkAlignmentDialog";
+import type {AlignmentPreview} from "./ink-alignment";
 import {shouldCaptureInkSample} from "./ink-capture";
 import { InkMark, InkLayer } from "./InkMark";
 import { StickerArtwork, stickerStyle, ScienceAttribution } from "./StickerArtwork";
@@ -146,6 +148,7 @@ export function NotebookWorkspace({
   const [erased, setErased] = useState<Set<string>>(new Set());
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [styleSession,setStyleSession]=useState<InkStyleSession|null>(null);
+  const [alignmentSession,setAlignmentSession]=useState<AlignmentSession|null>(null);
   const [selectionBox, setSelectionBox] = useState<InkBounds | null>(null);
   const [offset, setOffset] = useState<Point | null>(null);
   const [nodePreview, setNodePreview] = useState<InkStroke | null>(null);
@@ -162,7 +165,7 @@ export function NotebookWorkspace({
   }, []);
   useEffect(() => {
     setNodePreview(null); setActiveNode(0);
-    setStyleSession(null);
+    setStyleSession(null);setAlignmentSession(null);
     cancelTransform();
     setInkMode((mode) => mode === "nodes" ? "select" : mode);
   }, [index, group, cancelTransform]);
@@ -219,7 +222,7 @@ export function NotebookWorkspace({
     gesture.current = null; liveRef.current = null;
     setLive(null); setErased(new Set()); setErasePreview(null); setEraserPoint(null); setSelection(new Set()); setSelectionBox(null); setOffset(null);
     setNodePreview(null); setActiveNode(0); setInkMode((mode) => mode === "nodes" ? "select" : mode);
-    setStyleSession(null);
+    setStyleSession(null);setAlignmentSession(null);
     cancelTransform();
     setIndex((prev) => Math.min(prev, Math.max(0, (next.book?.pages.length ?? 1) - 1)));
   }, [content, cancelTransform]);
@@ -241,6 +244,21 @@ export function NotebookWorkspace({
       setWarning(error instanceof Error ? error.message : "تعذر حفظ الصفحة.");
       return false;
     }
+  };
+  const beginAlignment=()=>{
+    finish();const current=bookRef.current,active=current?.pages[index];
+    if(!current||!active||!selection.size)return;
+    setAlignmentSession({pageId:active.id,source:active.strokes,ids:new Set(selection),aspect,
+      remainingBytes:Math.max(0,MAX_NOTEBOOK_BYTES-new TextEncoder().encode(JSON.stringify(current)).byteLength)});
+  };
+  const applyAlignment=(preview:AlignmentPreview)=>{
+    const current=bookRef.current,active=current?.pages[index];
+    if(!alignmentSession||!preview.changed||preview.error)return false;
+    if(!current||!active||active.id!==alignmentSession.pageId||active.strokes!==alignmentSession.source||preview.source!==alignmentSession.source){
+      setAlignmentSession(null);setWarning("تغير الحبر أثناء المعاينة؛ أعد تحديده.");return false;
+    }
+    const saved=commit({...current,pages:current.pages.map(p=>p.id===active.id?{...p,strokes:preview.strokes}:p)});
+    if(saved)setAlignmentSession(null);return saved;
   };
   const updatePage = (edit: (page: NotebookPage) => NotebookPage) => {
     const current = bookRef.current;
@@ -631,9 +649,9 @@ export function NotebookWorkspace({
   const controlCls = (active: boolean) => "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed " +
     (active ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-accent");
   return (
-    <section className="space-y-3" aria-label="دفتر المذكرة متعدد الصفحات"
+    <section className="min-w-0 w-full max-w-full space-y-3" aria-label="دفتر المذكرة متعدد الصفحات"
       onKeyDown={(event) => {
-        if(styleSession)return;
+        if(styleSession||alignmentSession)return;
         const inCanvas = (event.target as Element).closest("svg[data-ink-editor]");
         if (transformSession) {
           if (event.key === "Escape" && transformCancelDrag.current) {
@@ -698,11 +716,11 @@ export function NotebookWorkspace({
       </header>
 
       {!focusMode && group === "draw" && (
-        <div className="max-h-64 space-y-2 overflow-y-auto rounded-2xl border border-border bg-card p-3" data-pen-panel>
+        <div className="min-w-0 max-w-full max-h-64 space-y-2 overflow-x-hidden overflow-y-auto rounded-2xl border border-border bg-card p-3" data-pen-panel>
           {activeTransform ? <InkTransformPanel source={activeTransform.source} ids={activeTransform.ids} aspect={aspect}
             remainingBytes={activeTransform.remainingBytes} draft={transformDraft} onDraft={setTransformDraft} dragging={transformDragging}
             onPreview={handleTransformPreview} onApply={applyTransform} onCancel={cancelTransform}/> : <>
-          <div className={"flex gap-2 "+(penSettingsOpen?"flex-wrap":"overflow-x-auto [&>button]:shrink-0")} role="group" aria-label="أدوات الرسم">
+          <div className={"flex min-w-0 max-w-full gap-2 "+(penSettingsOpen?"flex-wrap":"overflow-x-auto [&>button]:shrink-0")} role="group" aria-label="أدوات الرسم">
             <button type="button" className={controlCls(false)} aria-label="تحسين الخط والتعرف العربي"
               onClick={() => { finish(); setRecognitionSource({ page: bookRef.current!.pages[index], selection: new Set(selection) }); }}>
               <ScanText className="size-4"/>تعرف عربي · تجريبي
@@ -800,6 +818,7 @@ export function NotebookWorkspace({
             <button type="button" className={controlCls(false)} disabled={!selectedStroke || !nodeIndices.length} onClick={enterNodes}><Waypoints className="size-4"/>تحرير نقاط المسار</button>
             <button type="button" className={controlCls(false)} disabled={!selection.size} onClick={beginTransform}><RotateCw className="size-4"/>تغيير الحجم والتدوير</button>
             <button type="button" className={controlCls(false)} disabled={!selection.size} onClick={beginStyle}><Brush className="size-4"/>تعديل نمط الحبر</button>
+            <button type="button" className={controlCls(false)} disabled={!selection.size} onClick={beginAlignment}><ScanLine className="size-4"/>محاذاة مجموعة الحبر</button>
             <button type="button" className={controlCls(false)} disabled={!selection.size} onClick={() => {
               updatePage((p) => ({ ...p, strokes: p.strokes.filter((s) => !selection.has(s.id)) })); setSelection(new Set());
             }}><Trash2 className="size-4"/>حذف المحدد ({selection.size})</button>
@@ -1109,9 +1128,9 @@ export function NotebookWorkspace({
           setIndex(current.pages.length); setGroup("text"); setSelection(new Set());
           return true;
         }}/>}
-      <nav className="rounded-2xl border border-border bg-card/95 p-2 shadow-sm"
+      <nav className="min-w-0 w-full max-w-full overflow-hidden rounded-2xl border border-border bg-card/95 p-2 shadow-sm"
         aria-label="شريط صفحات المذكرة">
-        {!focusMode && group === "draw" && <div className="mb-2 flex min-w-0 items-center gap-1 overflow-x-auto border-b border-border pb-2 [&>button]:min-w-11 [&>button]:shrink-0" role="group" aria-label="أدوات القلم السريعة">
+        {!focusMode && group === "draw" && <div className="mb-2 flex w-full min-w-0 max-w-full items-center gap-1 overflow-x-auto border-b border-border pb-2 [&>button]:min-w-11 [&>button]:shrink-0" role="group" aria-label="أدوات القلم السريعة">
           {transformSession ? <>
             <button type="button" className={controlCls(true)} aria-label="تطبيق التحويل السريع" disabled={transformDragging || !transformPreview?.changed || !!transformPreview.error}
               onClick={() => { if (transformPreview) applyTransform(transformPreview); }}><Check className="size-4"/>تطبيق</button>
@@ -1183,6 +1202,7 @@ export function NotebookWorkspace({
         </div>
         </div>
       </nav>
+      {alignmentSession&&<InkAlignmentDialog session={alignmentSession} onApply={applyAlignment} onCancel={()=>setAlignmentSession(null)}/>}
       {styleSession&&<InkStyleDialog session={styleSession} onApply={applyStyle} onCancel={()=>setStyleSession(null)}/>}
     </section>
   );
