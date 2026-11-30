@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import type { Editor } from "@tiptap/react";
 import {
   BookOpen, Brush, Eraser, FileDown, Layers, PenLine, Plus,
@@ -25,6 +25,7 @@ import {InkAlignmentDialog,type AlignmentSession} from "./InkAlignmentDialog";
 import type {AlignmentPreview} from "./ink-alignment";
 import {shouldCaptureInkSample} from "./ink-capture";
 import { InkMark, InkLayer } from "./InkMark";
+import {touchFrame,pinchScale,type TouchPoint} from "./touch-navigation";
 import { InkOpacityControls } from "./InkOpacityControls";
 import { storedInkOpacity } from "./ink-opacity";
 import { StickerArtwork, stickerStyle, ScienceAttribution } from "./StickerArtwork";
@@ -226,6 +227,21 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   const viewport = useRef<HTMLDivElement | null>(null);
   const [viewportWidth, setViewportWidth] = useState(780);
   const [zoom, setZoom] = useState<number | null>(null);
+  const [touchNavigation,setTouchNavigation]=useState(false);
+  const touches=useRef(new Map<number,TouchPoint>());
+  const touchStart=useRef<{center:TouchPoint;distance:number;scale:number;left:number;top:number;anchor:TouchPoint}|null>(null);
+  const zoomAnchor=useRef<{point:TouchPoint;center:TouchPoint}|null>(null);
+  const paperFrame=useRef<HTMLDivElement|null>(null);
+  const applyZoomAnchor=()=>{
+    const pending=zoomAnchor.current,node=viewport.current,frame=paperFrame.current;
+    if(!pending||!node||!frame)return;
+    const rect=frame.getBoundingClientRect();
+    node.scrollLeft+=rect.left+pending.point.x*rect.width-pending.center.x;
+    node.scrollTop+=rect.top+pending.point.y*rect.height-pending.center.y;
+    zoomAnchor.current=null;
+  };
+  useLayoutEffect(applyZoomAnchor,[zoom]);
+  useEffect(()=>{touches.current.clear();touchStart.current=null;zoomAnchor.current=null;},[index,group,touchNavigation]);
   useEffect(() => {
     const node = viewport.current;
     if (!node) return;
@@ -464,7 +480,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     setErased(new Set(active.erased));
   };
   const startInk = (event: PointerEvent<SVGSVGElement>) => {
-    if (transformSession || !isDrawing || !event.isPrimary || (event.button !== 0 && event.button !== 5) || gesture.current) return;
+    if ((touchNavigation&&(event.pointerType==="touch"||touches.current.size>0)) || transformSession || !isDrawing || !event.isPrimary || (event.button !== 0 && event.button !== 5) || gesture.current) return;
     if (event.pointerType === "pen") lastPen.current = Date.now();
     if (event.pointerType === "touch" && (penOnly || Date.now() - lastPen.current < 800)) return;
     event.preventDefault();
@@ -704,6 +720,37 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   const useFavoritePen=(pen:PenPreset)=>{
     finish();setInkMode("pen");setPenColor(pen.color);setPenWidth(pen.width);setPenBrush(pen.brush==="solid"?undefined:pen.brush);
     setSmooth(pen.smooth);setStabilization(pen.stabilization);setPressureEnabled(pen.pressureEnabled);setSensitivity(pen.sensitivity);
+  };
+  const resetTouchFrame=()=>{
+    const node=viewport.current,frame=paperFrame.current;
+    if(!node||!frame||!touches.current.size){touchStart.current=null;return;}
+    const {center,distance}=touchFrame([...touches.current.values()]);const rect=frame.getBoundingClientRect();
+    touchStart.current={center,distance,scale:rect.width/layout.width,left:node.scrollLeft,top:node.scrollTop,
+      anchor:{x:(center.x-rect.left)/Math.max(1,rect.width),y:(center.y-rect.top)/Math.max(1,rect.height)}};
+  };
+  const startTouchNavigation=(event:PointerEvent<HTMLDivElement>)=>{
+    if(!touchNavigation||!isDrawing||event.pointerType!=="touch")return;
+    event.preventDefault();event.stopPropagation();
+    if(gesture.current||transformSession||inkMode==="nodes"||touches.current.size>=2)return;
+    touches.current.set(event.pointerId,{x:event.clientX,y:event.clientY});event.currentTarget.setPointerCapture(event.pointerId);resetTouchFrame();
+  };
+  const moveTouchNavigation=(event:PointerEvent<HTMLDivElement>)=>{
+    if(!touchNavigation||!isDrawing||event.pointerType!=="touch")return;
+    event.preventDefault();event.stopPropagation();
+    if(!touches.current.has(event.pointerId)||!touchStart.current||!viewport.current)return;
+    touches.current.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    const start=touchStart.current,{center,distance}=touchFrame([...touches.current.values()]);
+    if(distance&&start.distance){
+      const next=pinchScale(start.scale,start.distance,distance);
+      zoomAnchor.current={point:start.anchor,center};
+      if(Math.abs(next-displayScale)<.000001)applyZoomAnchor();else setZoom(next);
+    }else{
+      viewport.current.scrollLeft=start.left+start.center.x-center.x;viewport.current.scrollTop=start.top+start.center.y-center.y;
+    }
+  };
+  const endTouchNavigation=(event:PointerEvent<HTMLDivElement>)=>{
+    if(!touches.current.has(event.pointerId))return;
+    event.stopPropagation();touches.current.delete(event.pointerId);resetTouchFrame();
   };
   const toggleImmersive=async()=>{
     finish();
@@ -1076,10 +1123,10 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         </div>
         <label className="flex shrink-0 items-center gap-1 sm:hidden"><ZoomIn className="size-4"/>
           <span className="sr-only">تكبير صفحة الدفتر</span>
-          <select aria-label="مستوى تكبير صفحة الدفتر" value={zoom === null ? "fit" : String(zoom)}
+          <select aria-label="مستوى تكبير صفحة الدفتر" value={zoom === null ? "fit" : zoom===1||zoom===1.5?String(zoom):"custom"}
             disabled={transformDragging} onChange={(event) => setZoom(event.target.value === "fit" ? null : Number(event.target.value))}
             className="min-h-11 rounded-xl border border-border bg-background px-2 font-semibold">
-            <option value="fit">ملاءمة</option><option value="1">100%</option><option value="1.5">150%</option>
+            <option value="fit">ملاءمة</option><option value="1">100%</option><option value="1.5">150%</option>{zoom!==null&&zoom!==1&&zoom!==1.5&&<option value="custom" disabled>{Math.round(zoom*100)}%</option>}
           </select>
         </label>
         <div className="hidden items-center gap-1 sm:flex" role="group" aria-label="تكبير صفحة الدفتر">
@@ -1089,8 +1136,14 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           <button type="button" className={controlCls(zoom === 1.5)} disabled={transformDragging} onClick={() => setZoom(1.5)}>150%</button>
         </div>
       </div>
-      <div ref={viewport} className="w-full overflow-auto rounded-xl bg-secondary/40" dir="ltr" aria-label="منطقة عرض الورقة">
-        <div className="relative mx-auto" style={{ width: layout.width * displayScale, height: layout.height * displayScale }}>
+      {isDrawing&&<div className="flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" aria-pressed={touchNavigation} aria-label="التنقل باللمس داخل الورقة" disabled={!!transformSession||inkMode==="nodes"} className={controlCls(touchNavigation)} onClick={()=>{finish();setTouchNavigation(v=>!v);}}>تنقل باللمس</button>
+        <span aria-label="نسبة تكبير الورقة">{Math.round(displayScale*100)}%</span>
+        {touchNavigation&&<span className="text-muted-foreground">إصبع للسحب، إصبعان للتكبير، والقلم للكتابة.</span>}
+      </div>}
+      <div ref={viewport} className={"w-full overflow-auto rounded-xl bg-secondary/40 "+(touchNavigation&&isDrawing?"max-h-[65dvh] touch-none overscroll-contain":"")} dir="ltr" aria-label="منطقة عرض الورقة"
+        onPointerDownCapture={startTouchNavigation} onPointerMoveCapture={moveTouchNavigation} onPointerUpCapture={endTouchNavigation} onPointerCancelCapture={endTouchNavigation} onLostPointerCapture={endTouchNavigation}>
+        <div ref={paperFrame} className="relative mx-auto" style={{ width: layout.width * displayScale, height: layout.height * displayScale }}>
         <div data-notebook-paper={page.paper} dir="rtl"
           className="notebook-sheet absolute left-0 top-0 isolate overflow-hidden shadow-md"
           style={{ ...paperStyle(page), ...paperTextStyle(page), width: layout.width, height: layout.height,
