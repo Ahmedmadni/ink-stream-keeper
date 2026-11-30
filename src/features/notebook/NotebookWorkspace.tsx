@@ -15,6 +15,7 @@ import { STICKER_GROUPS, stickerIcon, searchStickers } from "./sticker-packs";
 import { stabilizePen } from "./pen-stabilizer";
 import { PenResponsePreview } from "./PenResponsePreview";
 import { PenFavorites } from "./PenFavorites";
+import { InkColorPalette } from "./InkColorPalette";
 import { QuickFavoritePens } from "./QuickFavoritePens";
 import type { PenPreset } from "./pen-favorites";
 import { InkStyleDialog,type InkStyleSession } from "./InkStyleDialog";
@@ -748,7 +749,7 @@ export function NotebookWorkspace({
             <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenSettingsOpen(v=>!v);}}>
               <Brush className="size-4" aria-hidden="true"/>{penSettingsOpen?"طي إعدادات القلم":"إعدادات القلم"}
             </button>
-            <span className="text-xs text-muted-foreground">{penSettingsOpen?"الإعدادات الكاملة":"عرض مختصر"}</span>
+            <div className="flex shrink-0 items-center gap-1"><InkColorPalette key={preferenceScope??"local"} scope={preferenceScope} value={penColor} onChange={color=>{finish();setPenColor(color);}}/></div>
           </div>
           {penSettingsOpen&&<div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="خصائص القلم الأساسية">
             <label className="flex items-center gap-2">لون القلم
