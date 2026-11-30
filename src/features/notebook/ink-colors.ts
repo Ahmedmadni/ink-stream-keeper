@@ -28,3 +28,24 @@ export function rememberInkColor(storage:Storage,scope:string,color:string):stri
  storage.setItem(recentInkKey(scope),JSON.stringify(next));return next;
 }
 export function clearRecentInkColors(storage:Storage,scope:string){storage.removeItem(recentInkKey(scope));}
+
+export const FAVORITE_INK_LIMIT=12;
+export function favoriteInkKey(scope:string){return penFavoritesKey(scope).replace(":pen-favorites:",":favorite-ink-colors:");}
+export function readFavoriteInkColors(storage:Storage,scope:string):string[]{
+ const raw=storage.getItem(favoriteInkKey(scope));if(raw===null)return [];
+ if(raw.length>512)throw Error("بيانات الألوان المفضلة غير صالحة");
+ const data:unknown=JSON.parse(raw);
+ if(!Array.isArray(data)||data.length>FAVORITE_INK_LIMIT)throw Error("بيانات الألوان المفضلة غير صالحة");
+ const colors=data.map(normalizeInkColor);
+ if(new Set(colors).size!==colors.length)throw Error("ألوان مكررة");
+ return colors;
+}
+/** Read fresh, change only the chosen color. Never evict an existing favorite. */
+export function updateFavoriteInkColor(storage:Storage,scope:string,color:string,add:boolean):string[]{
+ const c=normalizeInkColor(color),old=readFavoriteInkColors(storage,scope);
+ if(add&&old.includes(c)||!add&&!old.includes(c))return old;
+ if(add&&old.length>=FAVORITE_INK_LIMIT)throw Error("الحد الأقصى 12 لونًا مفضلًا");
+ const next=add?[...old,c]:old.filter(v=>v!==c);
+ storage.setItem(favoriteInkKey(scope),JSON.stringify(next));return next;
+}
+export function clearFavoriteInkColors(storage:Storage,scope:string){storage.removeItem(favoriteInkKey(scope));}
