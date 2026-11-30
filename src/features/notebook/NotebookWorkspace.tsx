@@ -146,6 +146,9 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   const [smooth, setSmooth] = useState(storedTools.value?.pen.smooth??true);
   const [stabilization, setStabilization] = useState(storedTools.value?.pen.stabilization??0);
   const [focusMode, setFocusMode] = useState(true);
+  const [immersive,setImmersive]=useState(false);
+  const [fullscreenSupported,setFullscreenSupported]=useState(false);
+  const immersivePreviousFocus=useRef(true);
   const [penSettingsOpen,setPenSettingsOpen]=useState(true);
   const [dockRequested,setDockRequested]=useState(false);
   const [dockAvailable,setDockAvailable]=useState(false);
@@ -157,7 +160,13 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     const observer=new ResizeObserver(refresh);observer.observe(node);media.addEventListener("change",refresh);refresh();
     return()=>{observer.disconnect();media.removeEventListener("change",refresh);};
   },[!!book]);
-  const docked=dockRequested&&dockAvailable&&!focusMode&&group==="draw";
+  useEffect(()=>{
+    const node=workspaceRef.current;if(!node)return;
+    setFullscreenSupported(document.fullscreenEnabled===true&&typeof node.requestFullscreen==="function");
+    const changed=()=>{const active=document.fullscreenElement===node;setImmersive(active);if(!active)setFocusMode(immersivePreviousFocus.current);};
+    document.addEventListener("fullscreenchange",changed);return()=>document.removeEventListener("fullscreenchange",changed);
+  },[!!book]);
+  const docked=dockRequested&&dockAvailable&&!focusMode&&!immersive&&group==="draw";
   const [pagePreviews, setPagePreviews] = useState(false);
   const [live, setLive] = useState<InkStroke | null>(null);
   const liveRef = useRef<InkStroke | null>(null);
@@ -696,10 +705,22 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     finish();setInkMode("pen");setPenColor(pen.color);setPenWidth(pen.width);setPenBrush(pen.brush==="solid"?undefined:pen.brush);
     setSmooth(pen.smooth);setStabilization(pen.stabilization);setPressureEnabled(pen.pressureEnabled);setSensitivity(pen.sensitivity);
   };
+  const toggleImmersive=async()=>{
+    finish();
+    const node=workspaceRef.current;if(!node)return;
+    try{
+      if(document.fullscreenElement===node){await document.exitFullscreen();return;}
+      if(!fullscreenSupported||document.fullscreenElement)return;
+      immersivePreviousFocus.current=focusMode;
+      await node.requestFullscreen();
+      setFocusMode(true);
+      if(group==="draw"&&(inkMode==="nodes"||inkMode==="select"))setInkMode("pen");
+    }catch{setWarning("تعذر فتح أو إغلاق ملء الشاشة. يمكنك استخدام وضع التركيز العادي.");}
+  };
   const controlCls = (active: boolean) => "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed " +
     (active ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-accent");
   return (
-    <section ref={workspaceRef} className="min-w-0 w-full max-w-full space-y-3" aria-label="دفتر المذكرة متعدد الصفحات"
+    <section ref={workspaceRef} data-notebook-immersive={immersive?"true":"false"} className={"min-w-0 w-full max-w-full space-y-3 "+(immersive?"h-full overflow-y-auto overscroll-contain bg-background p-2 safe-x":"")} aria-label="دفتر المذكرة متعدد الصفحات"
       onKeyDown={(event) => {
         if(styleSession||alignmentSession)return;
         const inCanvas = (event.target as Element).closest("svg[data-ink-editor]");
@@ -726,7 +747,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         }
         if (inCanvas && !gesture.current && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {
           const tool=({KeyP:"pen",KeyE:"eraser",KeyV:"select",KeyH:"highlighter"} as const)[event.code as "KeyP"|"KeyE"|"KeyV"|"KeyH"];
-          if(tool){event.preventDefault();setGroup("draw");setInkMode(tool);return;}
+          if(tool){event.preventDefault();setGroup("draw");setInkMode(immersive&&tool==="select"?"pen":tool);return;}
         }
         if (!isDrawing || !(event.ctrlKey || event.metaKey) ||
           (event.target as Element).closest("input,textarea,[contenteditable=true]")) return;
@@ -741,7 +762,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
             <h2 className="truncate text-sm font-bold">دفتر المذاكرة</h2>
             <p className="truncate text-[11px] text-muted-foreground">{book.pages.length} صفحة · {SIZE_LABELS[page.size]} · {PAPER_LABELS[page.paper]}</p>
           </div>
-          <div className="order-3 grid w-full grid-cols-5 gap-1 sm:order-none sm:mx-auto sm:flex sm:w-auto" role="tablist" aria-label="مجموعات أدوات الدفتر">
+          {!immersive&&<div className="order-3 grid w-full grid-cols-5 gap-1 sm:order-none sm:mx-auto sm:flex sm:w-auto" role="tablist" aria-label="مجموعات أدوات الدفتر">
           {([
             ["text", "كتابة", PenLine],
             ["draw", "أقلام", Brush],
@@ -755,14 +776,21 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
               <Icon className="size-5" />
             </ToolButton>
           ))}
-          </div>
+          </div>}
           <div className="flex shrink-0 gap-1">
-            <ToolButton label="وضع التركيز" active={focusMode} aria-pressed={focusMode} onClick={() => { finish(); setFocusMode(!focusMode); }}><ScanLine className="size-4"/></ToolButton>
+            {fullscreenSupported&&<ToolButton label={immersive?"خروج من ملء الشاشة":"ملء شاشة الدفتر"} active={immersive} aria-pressed={immersive} disabled={!!transformSession||!!styleSession||!!alignmentSession||!!recognitionSource||exporting} onClick={()=>{void toggleImmersive();}}><ScanLine className="size-4"/></ToolButton>}
+            {!immersive&&<ToolButton label="وضع التركيز" active={focusMode} aria-pressed={focusMode} onClick={() => { finish(); setFocusMode(!focusMode); }}><ScanLine className="size-4"/></ToolButton>}
             <ToolButton label={exporting ? "تصدير..." : "تصدير صفحات الدفتر PDF"} disabled={exporting || !!transformSession} onClick={() => { void exportPdf(); }}>
               <FileDown className="size-4" />
             </ToolButton>
           </div>
         </div>
+        {immersive&&<div className="mt-1 flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label="أدوات الكتابة في ملء الشاشة">
+          <ToolButton label="كتابة النص بملء الشاشة" active={group==="text"} onClick={()=>{finish();setGroup("text");}}><PenLine className="size-4"/></ToolButton>
+          {([["pen","قلم ملء الشاشة",PenLine],["highlighter","مظلل ملء الشاشة",Highlighter],["eraser","ممحاة ملء الشاشة",Eraser]] as const).map(([mode,label,Icon])=><ToolButton key={mode} label={label} active={group==="draw"&&inkMode===mode} aria-pressed={group==="draw"&&inkMode===mode} onClick={()=>{finish();setGroup("draw");setInkMode(mode);}}><Icon className="size-4"/></ToolButton>)}
+          <ToolButton label="تراجع ملء الشاشة" disabled={!history.current.canUndo(page.id)} onClick={()=>historyStep(false)}><Undo2 className="size-4"/></ToolButton>
+          <ToolButton label="إعادة ملء الشاشة" disabled={!history.current.canRedo(page.id)} onClick={()=>historyStep(true)}><Redo2 className="size-4"/></ToolButton>
+        </div>}
       </header>
 
       <div data-notebook-dock={docked?"side":"top"} className={docked?"grid min-w-0 grid-cols-[260px_minmax(0,1fr)] items-start gap-3":"min-w-0 space-y-3"}>
@@ -1189,7 +1217,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         }}/>}
       </div>
       </div>
-      <nav className="min-w-0 w-full max-w-full overflow-hidden rounded-2xl border border-border bg-card/95 p-2 shadow-sm"
+      <nav className={"min-w-0 w-full max-w-full overflow-hidden rounded-2xl border border-border bg-card/95 p-2 shadow-sm "+(immersive?"sticky bottom-0 z-40":"")}
         aria-label="شريط صفحات المذكرة">
         {!focusMode && group === "draw" && <div className="mb-2 flex w-full min-w-0 max-w-full items-center gap-1 overflow-x-auto border-b border-border pb-2 [&>button]:min-w-11 [&>button]:shrink-0" role="group" aria-label="أدوات القلم السريعة" style={{contain:"inline-size"}}>
           {transformSession ? <>

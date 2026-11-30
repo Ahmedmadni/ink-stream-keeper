@@ -128,6 +128,23 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   const tabletStrip=await page.getByRole("navigation",{name:"شريط صفحات المذكرة",exact:true}).boundingBox();
   assert.ok(tabletStrip.height<=64,"focus page actions and page tabs share one tablet row");
   await page.screenshot({path:artifacts+"/studio-focus-tablet.png"});
+  const fullscreen=page.getByRole("button",{name:"ملء شاشة الدفتر",exact:true});
+  if(await page.evaluate(()=>document.fullscreenEnabled)){
+    await fullscreen.click();
+    await page.waitForFunction(()=>document.fullscreenElement?.getAttribute("data-notebook-immersive")==="true");
+    assert.equal(await page.getByRole("tablist",{name:"مجموعات أدوات الدفتر",exact:true}).count(),0);
+    assert.ok(await page.getByRole("group",{name:"أدوات الكتابة في ملء الشاشة",exact:true}).isVisible());
+    await page.getByRole("button",{name:"مظلل ملء الشاشة",exact:true}).click();
+    assert.equal(await page.getByRole("button",{name:"مظلل ملء الشاشة",exact:true}).getAttribute("aria-pressed"),"true");
+    await page.getByRole("button",{name:"قلم ملء الشاشة",exact:true}).click();
+    assert.equal(await ink.first().getAttribute("d"),d);
+    assert.ok(await page.getByRole("navigation",{name:"شريط صفحات المذكرة",exact:true}).isVisible());
+    await page.getByRole("button",{name:"خروج من ملء الشاشة",exact:true}).click();
+    await page.waitForFunction(()=>document.fullscreenElement===null);
+    assert.equal(await page.getByRole("button",{name:"وضع التركيز",exact:true}).getAttribute("aria-pressed"),"true");
+    assert.equal(await ink.first().getAttribute("d"),d);
+  }
+
   await page.getByRole("status").filter({hasText:/^(تم الحفظ في الخادم|محفوظة في الخادم)$/}).waitFor({timeout:20000});
   const book=JSON.parse(Buffer.from(readSaved().match(/data-json="([^"]+)"/)[1],"base64").toString());
   const stroke=book.pages.at(-1).strokes[0];assert.equal(stroke.opacity,.65);assert.equal(stroke.controlPoints.length,stroke.points.length);assert.notDeepEqual(stroke.controlPoints,stroke.points);assert.equal(stroke.times.length,stroke.points.length);
