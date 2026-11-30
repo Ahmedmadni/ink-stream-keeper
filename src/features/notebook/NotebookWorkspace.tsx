@@ -109,6 +109,30 @@ const PageMiniature=memo(function PageMiniature({ page }: { page: NotebookPage }
 });
 
 
+/** Keep page tabs at stable dimensions while mounting expensive SVG previews
+ * only inside the horizontal scroll viewport (plus the active page). */
+const VisiblePageMiniature=memo(function VisiblePageMiniature({page,active}:{page:NotebookPage;active:boolean}){
+  const slot=useRef<HTMLSpanElement|null>(null);
+  const [visible,setVisible]=useState(false);
+  useEffect(()=>{
+    const node=slot.current;
+    if(!node)return;
+    const root=node.closest('[role="tablist"]');
+    if(!root||typeof IntersectionObserver==="undefined"){setVisible(true);return;}
+    let listening=true;
+    const observer=new IntersectionObserver(entries=>{
+      if(listening)setVisible(entries.some(entry=>entry.isIntersecting&&entry.intersectionRatio>0));
+    },{root,threshold:0});
+    observer.observe(node);
+    return()=>{listening=false;observer.disconnect();};
+  },[]);
+  const render=active||visible;
+  return <span ref={slot} aria-hidden="true" data-page-preview={render?"rendered":"placeholder"} className="block h-12 w-9 shrink-0">
+    {render?<PageMiniature page={page}/>:<span className="block h-12 w-9 rounded border border-border bg-muted/50"/>}
+  </span>;
+});
+
+
 function readInitial(content: string): { book: Notebook | null; error: string } {
   try { return { book: parseNotebook(content), error: "" }; }
   catch { return { book: null, error: "تنسيق صفحات المذكرة غير صالح. لن يتم تعديل بياناتها حتى تُستعاد نسخة صحيحة." }; }
@@ -1356,7 +1380,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
               onClick={() => { finish(); setIndex(n); setSelectedSticker(null); setSelection(new Set()); }}
               className={"flex min-h-11 min-w-12 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border-2 p-1 " +
                 (index === n ? "border-primary bg-primary-soft" : "border-border bg-background")}>
-              {pagePreviews && <PageMiniature page={p} />}
+              {pagePreviews && <VisiblePageMiniature page={p} active={index===n} />}
               <span className="whitespace-nowrap text-[11px]">{n + 1}</span>
             </button>
           ))}

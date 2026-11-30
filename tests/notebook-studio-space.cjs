@@ -236,6 +236,22 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   assert.ok((await page.getByRole("navigation",{name:"شريط صفحات المذكرة",exact:true}).boundingBox()).height<=100,
     "page previews and actions stay on one compact row");
   await page.screenshot({path:artifacts+"/studio-icons-desktop.png"});
+  // A narrow scrolling tablist models the visible slice of a large notebook.
+  // The active tab is always rendered; an offscreen inactive tab is cheap.
+  const tabs=page.getByRole("tablist",{name:"صفحات المذكرة",exact:true});
+  const firstTab=tabs.getByRole("tab",{name:"صفحة 1",exact:true}),secondTab=tabs.getByRole("tab",{name:"صفحة 2",exact:true});
+  assert.equal(await secondTab.getAttribute("aria-selected"),"true");
+  await tabs.evaluate(el=>{el.style.flex="0 0 48px";el.style.width="48px";});
+  await secondTab.scrollIntoViewIfNeeded();
+  await firstTab.locator('[data-page-preview="placeholder"]').waitFor({state:"attached"});
+  assert.equal(await firstTab.locator("svg").count(),0,"offscreen inactive previews have no expensive SVG");
+  assert.equal(await secondTab.locator('[data-page-preview="rendered"]').count(),1);
+  await firstTab.scrollIntoViewIfNeeded();
+  await firstTab.locator('[data-page-preview="rendered"]').waitFor({state:"attached"});
+  assert.equal(await secondTab.getAttribute("aria-selected"),"true","scrolling does not change the selected page");
+  await tabs.evaluate(el=>{el.style.removeProperty("flex");el.style.removeProperty("width");});
+  await secondTab.scrollIntoViewIfNeeded();
+
   page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"حذف الصفحة",exact:true}).click();
   await page.setViewportSize({width:1024,height:768});await page.getByRole("tab",{name:"أقلام",exact:true}).click();
 }
