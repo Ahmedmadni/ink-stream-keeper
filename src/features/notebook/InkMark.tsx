@@ -2,6 +2,7 @@ import { memo, useId, type ReactNode } from "react";
 import { inkShape } from "./ink";
 import type { InkStroke } from "./model";
 import {effectiveInkOpacity} from "./ink-opacity";
+import {stabilizePen} from "./pen-stabilizer";
 
 export const InkMark = memo(function InkMark({ stroke, aspect = 1, selected = false, opacity }: {
   stroke: InkStroke; aspect?: number; selected?: boolean; opacity?: number;
@@ -53,3 +54,19 @@ export function InkLayer({ strokes, aspect = 1, selected }: { strokes: InkStroke
   }
   return <>{result}</>;
 }
+
+/** Stable props isolate committed ink from pointer-driven workspace renders.
+ * Filtering happens only when the immutable source or erased-ID set changes. */
+export const SavedInkLayer=memo(function SavedInkLayer({strokes,aspect,selected,erased}:{
+  strokes:InkStroke[];aspect:number;selected?:Set<string>;erased?:Set<string>;
+}){
+  return <InkLayer strokes={erased?.size?strokes.filter(s=>!erased.has(s.id)):strokes} aspect={aspect} selected={selected}/>;
+});
+
+/** The in-progress mark retains its exact finalization algorithm, without
+ * recomputing stabilization on unrelated toolbar and viewport renders. */
+export const LiveInkMark=memo(function LiveInkMark({stroke,aspect,strength}:{
+  stroke:InkStroke;aspect:number;strength:number;
+}){
+  return <InkMark stroke={stabilizePen(stroke,strength,aspect)} aspect={aspect}/>;
+});
