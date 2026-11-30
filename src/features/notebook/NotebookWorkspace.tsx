@@ -23,7 +23,7 @@ import { InkStyleDialog,type InkStyleSession } from "./InkStyleDialog";
 import type { InkStylePreview } from "./ink-style";
 import {InkAlignmentDialog,type AlignmentSession} from "./InkAlignmentDialog";
 import type {AlignmentPreview} from "./ink-alignment";
-import {shouldCaptureInkSample} from "./ink-capture";
+import {appendInkSamples} from "./ink-capture";
 import { InkMark, InkLayer } from "./InkMark";
 import {touchFrame,pinchScale,type TouchPoint} from "./touch-navigation";
 import {PenPriority} from "./pen-priority";
@@ -542,6 +542,16 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
       active.last = next; setNodePreview(active.nodeDraft); return;
     }
     const events = event.nativeEvent.getCoalescedEvents?.() ?? [];
+    if(liveRef.current&&group==="draw"&&(active.mode==="pen"||active.mode==="highlighter")){
+      const samples=[...events,event.nativeEvent].map(sample=>({
+        point:coords({...event,clientX:sample.clientX,clientY:sample.clientY} as PointerEvent<SVGSVGElement>),
+        type:sample.type,pointerType:sample.pointerType,pressure:sample.pressure,time:Math.round(performance.timeOrigin+sample.timeStamp)
+      }));
+      const result=appendInkSamples(liveRef.current,samples,aspect);
+      liveRef.current=result.stroke;active.last=result.stroke.points[result.stroke.points.length-1];
+      if(result.full){finish();setWarning("تم حفظ المسار الطويل. ارفع القلم لبدء مسار جديد.");return;}
+      setLive(result.stroke);return;
+    }
     for (const sample of [...events, event.nativeEvent]) {
       const next = coords({ ...event, clientX: sample.clientX, clientY: sample.clientY } as PointerEvent<SVGSVGElement>);
       if (active.mode === "eraser") eraseAt(active.last, next, active);
@@ -557,16 +567,6 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         }
       } else if (liveRef.current && group === "shapes") {
         liveRef.current = { ...liveRef.current, points: shapePoints(active.start, next, shapeTool, aspect) };
-      } else if (liveRef.current) {
-        if (shouldCaptureInkSample(liveRef.current,next,aspect,sample)) {
-          if (liveRef.current.points.length >= 4000) {
-            finish(); setWarning("تم حفظ المسار الطويل. ارفع القلم لبدء مسار جديد."); return;
-          }
-          const stroke = liveRef.current;
-          liveRef.current = { ...stroke, points: [...stroke.points, next],
-            ...(stroke.times ? { times: [...stroke.times, Math.max(stroke.times[stroke.times.length - 1], Math.round(performance.timeOrigin + sample.timeStamp))] } : {}),
-            ...(stroke.pressures ? { pressures: [...stroke.pressures, sample.pressure] } : {}) };
-        }
       }
       active.last = next;
     }
