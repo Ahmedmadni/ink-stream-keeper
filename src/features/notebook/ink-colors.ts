@@ -49,3 +49,17 @@ export function updateFavoriteInkColor(storage:Storage,scope:string,color:string
  storage.setItem(favoriteInkKey(scope),JSON.stringify(next));return next;
 }
 export function clearFavoriteInkColors(storage:Storage,scope:string){storage.removeItem(favoriteInkKey(scope));}
+
+export type InkRGB=[number,number,number];
+export function hexToInkRGB(color:string):InkRGB{
+ const hex=normalizeInkColor(color);
+ return [parseInt(hex.slice(1,3),16),parseInt(hex.slice(3,5),16),parseInt(hex.slice(5,7),16)];
+}
+export function inkRGBToHex(rgb:InkRGB):string{
+ if(rgb.length!==3||rgb.some(n=>!Number.isInteger(n)||n<0||n>255))throw Error("قنوات اللون من 0 إلى 255");
+ return "#"+rgb.map(n=>n.toString(16).padStart(2,"0")).join("");
+}
+export function parseInkRGBFields(fields:readonly string[]):InkRGB|null{
+ if(fields.length!==3||fields.some(v=>!/^\d{1,3}$/.test(v)||Number(v)>255))return null;
+ return [Number(fields[0]),Number(fields[1]),Number(fields[2])];
+}

@@ -1,9 +1,11 @@
 import {useEffect,useState} from "react";
+import {PreciseInkColor} from "./PreciseInkColor";
 import {Palette,Check,Star,Trash2} from "lucide-react";
 import {Popover,PopoverContent,PopoverTrigger} from "@/components/ui/popover";
 import {INK_COLOR_FAMILIES,inkShades,normalizeInkColor,readRecentInkColors,rememberInkColor,clearRecentInkColors,recentInkKey,readFavoriteInkColors,updateFavoriteInkColor,clearFavoriteInkColors,favoriteInkKey,FAVORITE_INK_LIMIT} from "./ink-colors";
 export function InkColorPalette({scope,value,onChange}:{scope?:string;value:string;onChange:(color:string)=>void}){
  const [open,setOpen]=useState(false),[family,setFamily]=useState(0),[recent,setRecent]=useState<string[]>([]),[error,setError]=useState(false);
+ const [precise,setPrecise]=useState(false);
  const [favorites,setFavorites]=useState<string[]>([]),[favoriteError,setFavoriteError]=useState(""),[removeMode,setRemoveMode]=useState(false);
  useEffect(()=>{
   const refresh=()=>{try{if(scope)setRecent(readRecentInkColors(window.localStorage,scope));setError(false);}catch{setRecent([]);setError(true);}};
@@ -30,12 +32,14 @@ export function InkColorPalette({scope,value,onChange}:{scope?:string;value:stri
   const next=normalizeInkColor(color);onChange(next);
   if(scope){try{setRecent(rememberInkColor(window.localStorage,scope,next));setError(false);}catch{setError(true);}}
   else setRecent(old=>[next,...old.filter(c=>c!==next)].slice(0,12));
-  setOpen(false);
+  setPrecise(false);setOpen(false);
  };
  const swatch=(color:string,label:string)=> <button key={label+color} type="button" title={label+" "+color} aria-label={label+" "+color} aria-pressed={value.toLowerCase()===color} onClick={()=>choose(color)} className="grid size-11 shrink-0 place-items-center rounded-lg border border-border" style={{backgroundColor:color}}>{value.toLowerCase()===color&&<Check className="size-5 rounded-full bg-white p-0.5 text-black"/>}</button>;
- return <Popover open={open} onOpenChange={v=>{setOpen(v);if(!v)setRemoveMode(false);}}><PopoverTrigger asChild><button type="button" aria-label="فتح باليتة ألوان القلم" title="باليتة الألوان" className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-background"><Palette className="size-5"/></button></PopoverTrigger>
+ return <Popover open={open} onOpenChange={v=>{setOpen(v);if(!v){setRemoveMode(false);setPrecise(false);}}}><PopoverTrigger asChild><button type="button" aria-label="فتح باليتة ألوان القلم" title="باليتة الألوان" className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-background"><Palette className="size-5"/></button></PopoverTrigger>
  <PopoverContent side="top" align="end" className="w-[320px] max-w-[calc(100vw-24px)] max-h-[min(420px,75dvh)] overflow-y-auto p-3" dir="rtl">
  <p className="mb-2 text-sm font-semibold">باليتة ألوان القلم</p>
+ <button type="button" aria-expanded={precise} onClick={()=>setPrecise(v=>!v)} className="min-h-11 rounded-lg border border-border px-2 text-xs">تحرير اللون الدقيق · HEX / RGB</button>
+ {precise&&<PreciseInkColor value={value} onApply={choose} onCancel={()=>setPrecise(false)}/> }
  <div role="group" aria-label="عائلات ألوان القلم" className="flex flex-wrap gap-1">
  {INK_COLOR_FAMILIES.map((f,i)=><button key={f.name} type="button" aria-label={"درجات "+f.name} aria-pressed={family===i} title={f.name} onClick={()=>setFamily(i)} className={"size-11 rounded-lg border-2 "+(family===i?"border-primary ring-2 ring-primary/30":"border-border")} style={{backgroundColor:f.base}}/>)}
  </div>
