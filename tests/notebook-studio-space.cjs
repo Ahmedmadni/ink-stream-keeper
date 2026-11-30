@@ -125,6 +125,13 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   await page.getByRole("button",{name:"وضع التركيز",exact:true}).click();
   assert.equal(await page.getByRole("button",{name:"قلم سلس",exact:true}).count(),0);
   assert.ok(await canvas.isVisible());
+  const touchMode=page.getByRole("button",{name:"التنقل باللمس داخل الورقة",exact:true});
+  await touchMode.click();
+  assert.equal(await touchMode.getAttribute("aria-pressed"),"true");
+  assert.equal(await page.getByRole("region",{name:"دفتر المذكرة متعدد الصفحات"}).getByLabel("نسبة تكبير الورقة",{exact:true}).count(),1);
+  assert.equal(await ink.first().getAttribute("d"),d);
+  await touchMode.click();
+  assert.equal(await touchMode.getAttribute("aria-pressed"),"false");
   const tabletStrip=await page.getByRole("navigation",{name:"شريط صفحات المذكرة",exact:true}).boundingBox();
   assert.ok(tabletStrip.height<=64,"focus page actions and page tabs share one tablet row");
   await page.screenshot({path:artifacts+"/studio-focus-tablet.png"});
