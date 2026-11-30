@@ -749,12 +749,11 @@ export function NotebookWorkspace({
             <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenSettingsOpen(v=>!v);}}>
               <Brush className="size-4" aria-hidden="true"/>{penSettingsOpen?"طي إعدادات القلم":"إعدادات القلم"}
             </button>
-            <span className="text-xs text-muted-foreground">{penSettingsOpen?"الإعدادات الكاملة":"عرض مختصر"}</span>
+            <div className="flex shrink-0 items-center gap-1"><InkColorPalette key={preferenceScope??"local"} scope={preferenceScope} value={penColor} onChange={color=>{finish();setPenColor(color);}}/></div>
           </div>
           {penSettingsOpen&&<div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="خصائص القلم الأساسية">
             <label className="flex items-center gap-2">لون القلم
               <input type="color" aria-label="لون قلم الدفتر" value={penColor} onChange={(e) => setPenColor(e.target.value)} />
-              <InkColorPalette key={preferenceScope??"local"} scope={preferenceScope} value={penColor} onChange={color=>{finish();setPenColor(color);}}/>
             </label>
             <label className="flex min-w-0 items-center gap-2">السمك
               <input type="range" className="w-24 max-w-full accent-primary" aria-label="سمك قلم الدفتر" min={1} max={10} value={penWidth}
@@ -1158,7 +1157,6 @@ export function NotebookWorkspace({
           {!penSettingsOpen&&inkMode!=="nodes"&&preferenceScope&&<QuickFavoritePens key={preferenceScope} scope={preferenceScope} onUse={useFavoritePen}/>}
           {!penSettingsOpen&&inkMode!=="nodes"&&<div className="flex shrink-0 items-center gap-1 border-s border-border ps-2" role="group" aria-label="خصائص القلم الأساسية">
             <input type="color" aria-label="لون قلم الدفتر" title="لون القلم" value={penColor} onChange={e=>{finish();setPenColor(e.target.value);}} className="size-11 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"/>
-            <InkColorPalette key={preferenceScope??"local"} scope={preferenceScope} value={penColor} onChange={color=>{finish();setPenColor(color);}}/>
             <label className="flex shrink-0 items-center gap-1 text-xs"><span className="sr-only">السمك</span><input type="range" aria-label="سمك قلم الدفتر" title="سمك القلم" min={1} max={10} value={penWidth} onChange={e=>{finish();setPenWidth(Number(e.target.value));}} className="w-20 accent-primary"/><output className="w-5 text-center tabular-nums">{penWidth}</output></label>
             <button type="button" aria-label="تنعيم المسارات الجديدة" title="تنعيم المسارات الجديدة" aria-pressed={smooth} className={controlCls(smooth)+" min-w-11 shrink-0"} onClick={()=>{finish();setSmooth(v=>!v);}}><Waypoints className="size-4"/></button>
           </div>}
