@@ -4,6 +4,8 @@ import { ArrowRight, KeyRound, Lock, Search, Trash2 } from "lucide-react";
 import { pageHead } from "@/lib/page-head";
 import { plainTextFromHtml } from "@/lib/format";
 import type { OfflineSnapshot } from "@/features/offline-archive/crypto";
+import {isNotebookContent} from "@/features/notebook/model";
+import {OfflineNotebookReader} from "@/features/offline-archive/OfflineNotebookReader";
 import {
   deleteOfflineArchive, listOfflineArchives, openOfflineArchive,
   type OfflineSnapshotMetadata,
@@ -49,6 +51,7 @@ function OfflineArchiveReader() {
       setArchive(null);
       setPassword("");
       setSelectedId(null);
+      setSearch("");
       setBusy(false);
     };
     document.addEventListener("visibilitychange", hide);
@@ -252,9 +255,9 @@ function OfflineArchiveReader() {
                 {selectedNote ? (
                   <>
                     <h2 className="mb-3 break-words text-lg font-bold">{selectedNote.title || "بدون عنوان"}</h2>
-                    <p className="whitespace-pre-wrap break-words leading-7">
-                      {plainTextFromHtml(selectedNote.content)}
-                    </p>
+                    {isNotebookContent(selectedNote.content)
+                      ? <OfflineNotebookReader key={selectedNote.id} content={selectedNote.content}/>
+                      : <p className="whitespace-pre-wrap break-words leading-7">{plainTextFromHtml(selectedNote.content)}</p>}
                   </>
                 ) : selectedTask ? (
                   <>

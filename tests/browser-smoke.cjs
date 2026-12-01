@@ -552,6 +552,14 @@ const vaultPinWrites = [];
     // Encrypted offline archive: actual IndexedDB ciphertext, wrong password,
     // reload persistence, account-bound content, and read-only access offline.
     const archivePassword = "safe encrypted offline phrase 2026!";
+    const archivedStroke="88888888-8888-4888-8888-888888888888";
+    const archivedBook={version:1,pages:[
+      {id:"66666666-6666-4666-8666-666666666666",html:'<p>صفحة أولى</p><img src="https://offline-image.invalid/test.png">',paper:"ledger",size:"a4",orientation:"portrait",tint:"ivory",strokes:[{id:archivedStroke,tool:"pen",color:"#123456",width:4,points:[[100,100],[250,200]]}],stickers:[]},
+      {id:"77777777-7777-4777-8777-777777777777",html:'<p><a href="https://offline-image.invalid/link">صفحة ثانية</a></p>',paper:"grid",size:"a4",orientation:"landscape",tint:"white",strokes:[],stickers:[]}
+    ]};
+    const archivedNote={...notes[0],id:"99999999-9999-4999-8999-999999999999",title:"دفتر مرئي للأرشيف",
+      content:'<div data-mf-notebook-v1="1" data-json="'+Buffer.from(JSON.stringify(archivedBook),"utf8").toString("base64")+'"><p>صفحة أولى<br><br>صفحة ثانية</p></div>'};
+    notes.push(archivedNote);
     await page.getByRole("heading", { name: "أرشيف محلي اختياري" }).waitFor();
     await page.getByLabel("كلمة مرور النسخة (12 حرفًا على الأقل)").fill(archivePassword);
     await page.getByLabel("تأكيد كلمة المرور").fill(archivePassword);
@@ -584,6 +592,23 @@ const vaultPinWrites = [];
     await page.getByRole("button", { name: "فتح النسخة المشفّرة" }).click();
     await page.getByRole("button", { name: /أفكار الأسبوع/ }).click();
     await page.locator("article").getByText("مساحة هادئة لأفكاري الجديدة", { exact: true }).waitFor({ timeout: 20000 });
+    await page.getByRole("button",{name:/دفتر مرئي للأرشيف/}).click();
+    const visual=page.getByRole("region",{name:"قراءة الدفتر دون اتصال"});
+    await visual.locator('[data-stroke-id="'+archivedStroke+'"]').waitFor();
+    assert.equal(await visual.locator("[data-notebook-paper]").getAttribute("data-notebook-paper"),"ledger");
+    assert.equal(await visual.locator('img[src*="offline-image.invalid"]').count(),0);
+    await visual.getByRole("button",{name:"التالية",exact:true}).click();
+    await visual.getByText("صفحة ثانية",{exact:true}).waitFor();
+    assert.equal(await visual.locator("[data-notebook-paper]").getAttribute("data-notebook-paper"),"grid");
+    assert.equal(await visual.locator("a[href]").count(),0);
+    assert.equal(await visual.locator('[data-stroke-id="'+archivedStroke+'"]').count(),0);
+    await visual.getByRole("button",{name:"السابقة",exact:true}).click();
+    await visual.locator('[data-stroke-id="'+archivedStroke+'"]').waitFor();
+    await page.getByRole("button",{name:"قفل النسخة",exact:true}).click();
+    assert.equal(await page.locator("[data-offline-notebook-sheet]").count(),0);
+    await passwordField.fill(archivePassword);
+    await page.getByRole("button",{name:"فتح النسخة المشفّرة"}).click();
+    notes.pop();
     await page.getByRole("button", { name: "المهام (2)" }).click();
     await page.getByRole("button", { name: /مراجعة الحسابات/ }).click();
     await page.getByRole("heading", { name: "مراجعة الحسابات" }).waitFor();

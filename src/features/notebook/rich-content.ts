@@ -2,7 +2,7 @@ import DOMPurify from "dompurify";
 
 /** Display/export only; never use this to rewrite stored note HTML. No scripts,
  * CSS resource URLs, frames or remote images inside an unlocked vault reader. */
-export function safePageHtml(html: string, remoteImages = false): string {
+export function safePageHtml(html: string, remoteImages = false, allowLinks = true): string {
   const clean = DOMPurify.sanitize(html, {
     ALLOWED_TAGS: ["p", "br", "div", "span", "strong", "b", "em", "i", "u", "s", "del", "mark",
       "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "label", "input", "blockquote",
@@ -34,6 +34,7 @@ export function safePageHtml(html: string, remoteImages = false): string {
       image.replaceWith(placeholder);
     } else { image.removeAttribute("srcset"); image.setAttribute("loading", "eager"); }
   }
+  if(!allowLinks)for(const link of root.querySelectorAll("a"))link.removeAttribute("href");
   for (const input of root.querySelectorAll("input")) {
     if (input.type !== "checkbox") input.remove();
     else input.disabled = true;

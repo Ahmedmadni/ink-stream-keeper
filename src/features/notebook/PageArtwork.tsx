@@ -6,13 +6,13 @@ import { StickerArtwork, stickerStyle, ScienceAttribution } from "./StickerArtwo
 import type { NotebookPage } from "./model";
 
 /** Read-only sheet used by PDF and the vault. Same geometry/CSS as the editor. */
-export function PageArtwork({ page, remoteImages = false }: { page: NotebookPage; remoteImages?: boolean }) {
+export function PageArtwork({ page, remoteImages = false, allowLinks = true }: { page: NotebookPage; remoteImages?: boolean; allowLinks?: boolean }) {
   const layout = pageLayout(page);
   return <div className="notebook-sheet relative isolate overflow-hidden" data-notebook-paper={page.paper} dir="rtl"
     style={{ ...paperStyle(page), ...paperTextStyle(page), width: layout.width, height: layout.height, fontFamily: '"IBM Plex Sans Arabic",sans-serif' }}>
     <PaperGuides page={page}/>
     <div className="notebook-content absolute z-10">
-      <div className="prose-mf" dir="rtl" dangerouslySetInnerHTML={{ __html: safePageHtml(page.html, remoteImages) }}/>
+      <div className="prose-mf" dir="rtl" dangerouslySetInnerHTML={{ __html: safePageHtml(page.html, remoteImages, allowLinks) }}/>
     </div>
     <svg viewBox={`0 0 1000 ${1000 * layout.aspect}`} preserveAspectRatio="none" aria-hidden="true"
       className="pointer-events-none absolute inset-0 z-20 size-full">
