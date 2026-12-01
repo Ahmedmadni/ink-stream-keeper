@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useBlocker} from "@tanstack/react-router";
-import {createPage,parseNotebook,serializeNotebook} from "@/features/notebook/model";
+import {createPage,parseNotebook,serializeNotebook,type InkStroke} from "@/features/notebook/model";
+import {OfflineInkPad} from "./OfflineInkPad";
 import {openOfflineArchive} from "./storage";
 import {saveOfflineNotebookEdit,listOfflineNotebookEdits,openOfflineNotebookEdit,type OfflineEditMetadata} from "./notebook-edit-storage";
 import type {OfflineNotebookEdit} from "./notebook-edit-crypto";
@@ -15,13 +16,18 @@ const button="min-h-11 rounded-xl bg-secondary px-3 font-medium disabled:opacity
 export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineNote;accountId:string;onClose:()=>void}){
  const parsed=useMemo(()=>{try{return parseNotebook(note.content);}catch{return null;}},[note.content]);
  const [title,setTitle]=useState(note.title),[text,setText]=useState(""),[password,setPassword]=useState("");
+ const [strokes,setStrokes]=useState<InkStroke[]>([]),[draw,setDraw]=useState(false),[drawing,setDrawing]=useState(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
  const [rows,setRows]=useState<OfflineEditMetadata[]|null>(null);
  const [revision,setRevision]=useState<OfflineNotebookEdit|null>(null);
  const active=useRef(true),saving=useRef(false);
- const dirty=title!==note.title||text.trim().length>0;
+ const dirty=title!==note.title||text.trim().length>0||strokes.length>0;
+ const drawingRef=useRef(drawing);drawingRef.current=drawing;
+ const drawingPage=parsed?.pages[parsed.pages.length-1];
+ const extraPages=(text.trim()?1:0)+(strokes.length?1:0);
+ const withinLimit=!!parsed&&parsed.pages.length+extraPages<=36;
  const dirtyRef=useRef(dirty);dirtyRef.current=dirty;
- useBlocker({shouldBlockFn:()=> (dirtyRef.current||saving.current)&&!window.confirm("هناك تعديل محلي غير محفوظ أو قيد الحفظ. مغادرة المحرر؟"),enableBeforeUnload:()=>dirtyRef.current||saving.current});
+ useBlocker({shouldBlockFn:()=> (dirtyRef.current||saving.current||drawingRef.current)&&!window.confirm("هناك تعديل محلي غير محفوظ أو قيد الحفظ. مغادرة المحرر؟"),enableBeforeUnload:()=>dirtyRef.current||saving.current||drawingRef.current});
  useEffect(()=>{
   active.current=true;
   const hide=()=>{if(document.hidden)active.current=false;};
@@ -30,7 +36,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   return()=>{active.current=false;document.removeEventListener("visibilitychange",hide);};
  },[accountId,note.id]);
  const save=async()=>{
-  if(!parsed||!dirty||saving.current||!password||rows===null)return;
+  if(!parsed||!dirty||saving.current||drawing||!withinLimit||!password||rows===null)return;
   saving.current=true;setBusy(true);setError("");setMessage("");setRevision(null);
   try{
    const archive=await openOfflineArchive(accountId,password);
@@ -39,18 +45,24 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
     throw Error("تغيرت النسخة الأصلية المحلية. افتح الأرشيف مجددًا قبل إنشاء تعديل جديد.");
    if(!active.current||document.hidden)return;
    let content=note.content;
-   if(text.trim()){
-    if(parsed.pages.length>=36)throw Error("بلغ الدفتر الحد الأقصى للصفحات.");
+   if(extraPages){
+    if(!withinLimit)throw Error("بلغ الدفتر الحد الأقصى للصفحات.");
     const last=parsed.pages[parsed.pages.length-1];
-    const page=createPage({paper:last.paper,size:last.size,orientation:last.orientation,tint:last.tint,texture:last.texture,lineSpacing:last.lineSpacing,fontSize:last.fontSize});
-    page.html=text.trim().split(/\r?\n/).map(line=>"<p>"+(escape(line)||"<br>")+"</p>").join("");
-    content=serializeNotebook({...parsed,pages:[...parsed.pages,page]});
+    const make=()=>createPage({paper:last.paper,size:last.size,orientation:last.orientation,tint:last.tint,texture:last.texture,lineSpacing:last.lineSpacing,fontSize:last.fontSize});
+    const pages=[...parsed.pages];
+    if(text.trim()){
+     const page=make();
+     page.html=text.trim().split(/\r?\n/).map(line=>"<p>"+(escape(line)||"<br>")+"</p>").join("");
+     pages.push(page);
+    }
+    if(strokes.length)pages.push({...make(),strokes});
+    content=serializeNotebook({...parsed,pages});
    }
    const edit:OfflineNotebookEdit={version:1,accountId,noteId:note.id,editId:crypto.randomUUID(),base:{title:note.title,content:note.content,updated_at:note.updated_at},draft:{title,content}};
    const saved=await saveOfflineNotebookEdit(edit,password);
    if(!active.current||document.hidden)return;
    setRows(previous=>[saved,...(previous??[])]);
-   setTitle(note.title);setText("");dirtyRef.current=false;
+   setTitle(note.title);setText("");setStrokes([]);setDraw(false);dirtyRef.current=false;
    setMessage("حُفظ تعديل محلي مشفّر مستقل. النسخة الأصلية لم تتغير.");
   }catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"تعذر حفظ التعديل المحلي.");}
   finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
@@ -64,22 +76,27 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   }catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"تعذر فتح التعديل.");}
   finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
  };
- const close=()=>{if(!busy&&(!dirty||window.confirm("إغلاق المحرر دون حفظ التغييرات الحالية؟")))onClose();};
+ const close=()=>{if(!busy&&!drawing&&(!dirty||window.confirm("إغلاق المحرر دون حفظ التغييرات الحالية؟")))onClose();};
  return <section aria-label="التحرير المحلي المشفر" className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm">
   <div className="flex items-center justify-between gap-2"><h2 className="font-bold">تعديل محلي مستقل</h2><button type="button" className={button} onClick={close} disabled={busy}>العودة للأرشيف</button></div>
-  <p className="text-muted-foreground">غيّر العنوان أو أضف صفحة نصية جديدة. تبقى الصفحات الأصلية ورسوماتها محفوظة، ولا تُرفع التعديلات للخادم.</p>
+  <p className="text-muted-foreground">غيّر العنوان أو أضف صفحات نصية ورسمًا بالقلم. تبقى الصفحات الأصلية ورسوماتها محفوظة، ولا تُرفع التعديلات للخادم.</p>
   <p className="rounded-lg bg-warning/10 p-3">احفظ التعديل صراحة قبل قفل الأرشيف أو مغادرة التطبيق؛ التعديلات غير المحفوظة تضيع عند القفل التلقائي.</p>
   {!parsed?<p role="alert">تعذر قراءة الدفتر؛ لم يتم تغيير الأصل.</p>:<>
    <label className="block">عنوان التعديل المحلي<input className={field} maxLength={2000} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
    <label className="block">نص صفحة إضافية<textarea className={field} rows={6} maxLength={100000} disabled={busy||parsed.pages.length>=36} value={text} onChange={e=>setText(e.target.value)}/></label>
    {parsed.pages.length>=36&&<p>بلغ الدفتر 36 صفحة؛ يمكن تغيير العنوان فقط.</p>}
+   {parsed.pages.length<36&&drawingPage&&<>
+    {!draw&&<button type="button" className={button} disabled={busy} onClick={()=>setDraw(true)}>إضافة صفحة رسم محلية</button>}
+    {draw&&<OfflineInkPad paper={drawingPage} strokes={strokes} onChange={setStrokes} disabled={busy} onDrawing={setDrawing}/>}
+   </>}
+   {!withinLimit&&<p role="alert">لا تتسع الصفحات المتبقية لكل الإضافات. قلّل النص أو تراجع عن الرسم قبل الحفظ.</p>}
    <label className="block">كلمة مرور التعديل المحلي<input className={field} type="password" autoComplete="off" maxLength={256} disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>
-   <button type="button" className="min-h-12 w-full rounded-xl bg-primary px-3 font-semibold text-primary-foreground disabled:opacity-40" disabled={!dirty||!password||busy||rows===null} onClick={()=>void save()}>{busy?"جارٍ المعالجة…":"حفظ تعديل مشفّر محليًا"}</button>
+   <button type="button" className="min-h-12 w-full rounded-xl bg-primary px-3 font-semibold text-primary-foreground disabled:opacity-40" disabled={!dirty||!password||busy||drawing||!withinLimit||rows===null} onClick={()=>void save()}>{busy?"جارٍ المعالجة…":"حفظ تعديل مشفّر محليًا"}</button>
   </>}
   {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="text-destructive">{error}</p>}
   <h3 className="font-semibold">التعديلات المحلية المحفوظة ({rows?.length??"…"})</h3>
   <p className="text-xs text-muted-foreground">كل حفظ نسخة مستقلة تبدأ من الأصل. لفتح نسخة سابقة أدخل كلمة مرورها ثم اخترها. لا توجد مزامنة أو حذف تلقائي.</p>
-  {rows?.map((row,i)=><button key={row.editId} type="button" className={button+" w-full text-start"} disabled={busy||!password} onClick={()=>void read(row)}>فتح التعديل المحلي {i+1} · {new Date(row.createdAt).toLocaleString("ar-SA")}</button>)}
+  {rows?.map((row,i)=><button key={row.editId} type="button" className={button+" w-full text-start"} disabled={busy||drawing||!password} onClick={()=>void read(row)}>فتح التعديل المحلي {i+1} · {new Date(row.createdAt).toLocaleString("ar-SA")}</button>)}
   {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><button type="button" className={button} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
  </section>;
 }

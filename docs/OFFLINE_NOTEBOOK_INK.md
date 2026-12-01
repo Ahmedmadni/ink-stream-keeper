@@ -1,0 +1,3 @@
+# Offline notebook drawing page
+
+A separate new drawing page can be added to an independent encrypted local revision. Original pages are never modified; text and drawing additions occupy distinct pages. Shared InkMark and appendInkSamples preserve normalized geometry, coalesced pointer input and real pen pressure. Pen/highlighter, color, width, undo/redo; interrupted gestures discarded, 350 strokes/4000 samples and notebook size/page limits enforced. Explicit save remains required and blocked during drawing. No rich editor, remote resources, automatic sync or plaintext local persistence. Browser test captures a real pointer stroke, undo/redo, and exact path after encrypted save/open. Actual tablet stylus validation remains pending.
