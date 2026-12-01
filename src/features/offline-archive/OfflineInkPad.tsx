@@ -3,8 +3,9 @@ import {appendInkSamples,type CaptureSample} from "@/features/notebook/ink-captu
 import {InkMark,SavedInkLayer} from "@/features/notebook/InkMark";
 import {pageLayout,paperStyle} from "@/features/notebook/page-layout";
 import {PaperGuides} from "@/features/notebook/PaperGuides";
-import {hitStroke,InkHistory,type Point} from "@/features/notebook/ink";
-import {eraseInkSegments} from "@/features/notebook/ink-segments";
+import {hitStroke,InkHistory,moveInk,type Point} from "@/features/notebook/ink";
+import {eraseInkSegments,visibleInkBounds} from "@/features/notebook/ink-segments";
+import {transformInk} from "@/features/notebook/ink-transform";
 import type {InkStroke,NotebookPage,PageSticker} from "@/features/notebook/model";
 
 type Props={paper:NotebookPage;strokes:InkStroke[];onChange:(strokes:InkStroke[])=>void;disabled:boolean;onDrawing:(drawing:boolean)=>void};
@@ -20,10 +21,13 @@ function capture(event:PointerEvent,rect:DOMRect):CaptureSample{
 /** New-page drawing only. No network or plaintext persistence. One complete
  * gesture is one bounded history entry; cancelled erasures never commit. */
 export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props){
- const [tool,setTool]=useState<InkStroke["tool"]|"eraser">("pen"),[color,setColor]=useState("#293648"),[width,setWidth]=useState(4);
+ const [tool,setTool]=useState<InkStroke["tool"]|"eraser"|"select">("pen"),[color,setColor]=useState("#293648"),[width,setWidth]=useState(4);
  const [eraser,setEraser]=useState<"segment"|"stroke">("segment"),[eraserWidth,setEraserWidth]=useState(20);
  const [live,setLive]=useState<InkStroke|null>(null),[warning,setWarning]=useState("");
  const [preview,setPreview]=useState<InkStroke[]|null>(null),[drawing,setDrawing]=useState(false);
+ const [selectedId,setSelectedId]=useState("");
+ const selected=strokes.find(stroke=>stroke.id===selectedId);
+ const selectedIds=selected?new Set([selected.id]):undefined;
  const history=useRef(new InkHistory());
  const [historyVersion,bumpHistory]=useState(0);void historyVersion;
  const gesture=useRef<Gesture|null>(null);
@@ -53,6 +57,21 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
   const value=history.current.redo(paper.id);
   if(value){onChange(value.strokes);bumpHistory(v=>v+1);}
  };
+ const editSelection=(action:"move"|"transform",a:number,b:number)=>{
+  if(disabled||gesture.current||!selectedIds||!selected)return;
+  try{
+   const next=action==="move"?moveInk(strokes,selectedIds,a,b,layout.aspect):transformInk(strokes,selectedIds,{scale:a,rotation:b},layout.aspect);
+   // Shared movement clamps centerlines; also reject clipped painted tips.
+   const changed=next.find(stroke=>stroke.id===selected.id);
+   if(changed&&changed!==selected){
+    const bounds=visibleInkBounds(changed,layout.aspect),radius=changed.width/2;
+    if(!bounds||bounds.x-radius < -1e-5||bounds.y-radius/layout.aspect < -1e-5||
+      bounds.x+bounds.width+radius>1000.00001||bounds.y+bounds.height+radius/layout.aspect>1000.00001)
+      throw Error("قد يخرج الحبر عن حدود الورقة؛ اختر حركة أو حجمًا أصغر.");
+   }
+   commit(next);setWarning("");
+  }catch(error){setWarning(error instanceof Error?error.message:"تعذر تعديل التحديد.");}
+ };
  const erase=(current:Extract<Gesture,{kind:"erase"}>,point:Point)=>{
   if(current.failed||!point.every(Number.isFinite))return;
   try{
@@ -69,11 +88,16 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
   }
  };
  const start=(e:ReactPointerEvent<SVGSVGElement>)=>{
-  if(disabled||gesture.current||!e.isPrimary||e.button!==0||(tool!=="eraser"&&strokes.length>=350))return;
+  if(disabled||gesture.current||!e.isPrimary||e.button!==0||((tool==="pen"||tool==="highlighter")&&strokes.length>=350))return;
   const rect=e.currentTarget.getBoundingClientRect();if(!rect.width||!rect.height)return;
   const sample=capture(e.nativeEvent,rect);
   if(!sample.point.every(Number.isFinite)||!Number.isSafeInteger(sample.time))return;
   e.preventDefault();
+  if(tool==="select"){
+   const radius=Math.min(70,Math.max(3,1000*10/rect.width));
+   const hit=[...strokes].reverse().find(stroke=>hitStroke(stroke,sample.point,sample.point,radius,layout.aspect));
+   setSelectedId(hit?.id??"");setWarning("");return;
+  }
   try{e.currentTarget.setPointerCapture(e.pointerId);}catch{return;}
   setDrawing(true);onDrawing(true);setWarning("");
   if(tool==="eraser"){
@@ -108,7 +132,15 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
    <button type="button" className={control} aria-pressed={tool==="pen"} disabled={blocked} onClick={()=>{setTool("pen");setWidth(4);setColor("#293648");}}>قلم محلي</button>
    <button type="button" className={control} aria-pressed={tool==="highlighter"} disabled={blocked} onClick={()=>{setTool("highlighter");setWidth(16);setColor("#f2c94c");}}>تمييز محلي</button>
    <button type="button" className={control} aria-pressed={tool==="eraser"} disabled={blocked} onClick={()=>setTool("eraser")}>ممحاة محلية</button>
-   {tool==="eraser"?<>
+   <button type="button" className={control} aria-pressed={tool==="select"} disabled={blocked} onClick={()=>{setTool("select");setWarning("");}}>تحديد محلي</button>
+   {tool==="select"?<>
+    <label>المسار المحدد<select className={control} aria-label="اختيار المسار المحلي" value={selected?.id??""} disabled={blocked} onChange={e=>{setSelectedId(e.target.value);setWarning("");}}><option value="">لا يوجد تحديد</option>{strokes.map((stroke,i)=><option key={stroke.id} value={stroke.id}>مسار {i+1}</option>)}</select></label>
+    <div className="flex flex-wrap gap-1" aria-label="تحويل المسار المحلي">
+     {([{label:"تحريك لليمين",x:20,y:0},{label:"تحريك لليسار",x:-20,y:0},{label:"تحريك لأعلى",x:0,y:-20/layout.aspect},{label:"تحريك لأسفل",x:0,y:20/layout.aspect}]).map(item=><button key={item.label} type="button" className={control} disabled={blocked||!selected} onClick={()=>editSelection("move",item.x,item.y)}>{item.label}</button>)}
+     {([{label:"تكبير المسار",scale:1.25,rotation:0},{label:"تصغير المسار",scale:.8,rotation:0},{label:"تدوير يمينًا",scale:1,rotation:15},{label:"تدوير يسارًا",scale:1,rotation:-15}]).map(item=><button key={item.label} type="button" className={control} disabled={blocked||!selected} onClick={()=>editSelection("transform",item.scale,item.rotation)}>{item.label}</button>)}
+    </div>
+    <p className="w-full text-xs text-muted-foreground">اضغط على الحبر أو اختر رقم المسار. يتغير شكل المسار دون تغيير عينات القلم الأصلية أو سُمك الخط.</p>
+   </>:tool==="eraser"?<>
     <label>نوع الممحاة<select aria-label="نوع الممحاة المحلية" className={control} value={eraser} disabled={blocked} onChange={e=>setEraser(e.target.value as "segment"|"stroke")}><option value="segment">مسح جزء</option><option value="stroke">مسح المسار كاملًا</option></select></label>
     <label>حجم الممحاة {eraserWidth}<input className="block" aria-label="حجم الممحاة المحلية" type="range" min={6} max={60} value={eraserWidth} disabled={blocked} onChange={e=>setEraserWidth(Number(e.target.value))}/></label>
    </>:<>
@@ -122,7 +154,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
    <div className="pointer-events-none absolute inset-0"><PaperGuides page={paper} preview/></div>
    <svg ref={svg} role="img" aria-label="مساحة الرسم المحلي" viewBox={"0 0 1000 "+1000*layout.aspect} preserveAspectRatio="none" className="absolute inset-0 size-full touch-none select-none"
     onPointerDown={start} onPointerMove={append} onPointerUp={finish} onPointerCancel={e=>{if(gesture.current?.pointerId===e.pointerId)cancel();}} onLostPointerCapture={e=>{if(gesture.current?.pointerId===e.pointerId)cancel();}}>
-    <SavedInkLayer strokes={preview??strokes} aspect={layout.aspect}/>{live&&<InkMark stroke={live} aspect={layout.aspect}/>}
+    <SavedInkLayer strokes={preview??strokes} aspect={layout.aspect} selected={tool==="select"?selectedIds:undefined}/>{live&&<InkMark stroke={live} aspect={layout.aspect}/>}
    </svg>
   </div>
   <p className="text-xs text-muted-foreground">المسارات المكتملة: {strokes.length} / 350 · القلم أو الإصبع. لا يُحفظ الرسم حتى تأكيد الحفظ المشفّر. قد تُزال خطوات التراجع القديمة عند بلوغ حد الذاكرة.</p>

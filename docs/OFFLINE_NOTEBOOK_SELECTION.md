@@ -1,0 +1,3 @@
+# Offline notebook selection and transforms
+
+Single-stroke selection by direct swept geometry hit test (topmost first), plus accessible numbered select. Directional 20-unit physical movement, uniform 125%/80% scale and +/-15 degree rotation use shared notebook geometry. Validate conservative painted extents before committing; retain raw samples, pressure and line width. Each accepted transformation is one bounded history action, undo/redo unchanged. Original archive remains immutable. Browser smoke verifies hit selection, movement/scale/rotation and exact undo restoration. This does not yet support free drag or multi-selection. CI and tablet testing pending.
