@@ -1,0 +1,3 @@
+# Offline notebook erasers
+
+Add whole-stroke and swept segment erasing to newly appended offline drawing pages using the existing notebook geometry functions. Preview is isolated until pointer-up; cancel, lost capture, blur and hide discard the preview. Segment-limit errors discard the entire gesture. Reuse the bounded InkHistory (48 actions and estimated 12 MiB) for drawing and erasing, including redo invalidation. No plaintext persistence, original-page mutation, or cloud upload. Browser regression checks whole-stroke deletion, segment erase, and exact undo/redo restoration before encrypted save. CI and physical stylus tests pending. Selection/transform and continuing prior revisions remain later work.
