@@ -850,6 +850,7 @@ const vaultPinWrites = [];
     await localEditor.getByText("النسخة البعيدة تطابق الأصل؛ يمكن التخطيط للمزامنة لاحقًا.",{exact:true}).waitFor({timeout:20000});
     await localEditor.getByRole("button",{name:"إغلاق المقارنة",exact:true}).click();
     remoteFixture.title=originalTitle;
+    await context.setOffline(true);
     assert.equal(await revisionReader.locator('[aria-label="ملصق calculator"]').count(),0);
     assert.equal(await revisionReader.locator('[data-stroke-id="'+archivedStroke+'"]').getAttribute("d"),priorArchivedPath);
     await localEditor.getByRole("button",{name:"العودة للأرشيف"}).click();
