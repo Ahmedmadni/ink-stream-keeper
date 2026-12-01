@@ -20,11 +20,14 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const parsed=useMemo(()=>{try{return parseNotebook(sourceContent);}catch{return null;}},[sourceContent]);
  const [title,setTitle]=useState(note.title),[text,setText]=useState(""),[password,setPassword]=useState("");
  const [strokes,setStrokes]=useState<InkStroke[]>([]),[draw,setDraw]=useState(false),[drawing,setDrawing]=useState(false);
+ const [pageId,setPageId]=useState("");
+ const [pageInk,setPageInk]=useState<Record<string,InkStroke[]>>({});
+ const editingPage=parsed?.pages.find(page=>page.id===pageId);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
  const [rows,setRows]=useState<OfflineEditMetadata[]|null>(null);
  const [revision,setRevision]=useState<OfflineNotebookEdit|null>(null);
  const active=useRef(true),saving=useRef(false);
- const dirty=title!==sourceTitle||text.trim().length>0||strokes.length>0;
+ const dirty=title!==sourceTitle||text.trim().length>0||strokes.length>0||Object.keys(pageInk).length>0;
  const drawingRef=useRef(drawing);drawingRef.current=drawing;
  const drawingPage=parsed?.pages[parsed.pages.length-1];
  const extraPages=(text.trim()?1:0)+(strokes.length?1:0);
@@ -50,11 +53,11 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    if(source&&(source.accountId!==accountId||source.noteId!==note.id||source.base.title!==original.title||source.base.content!==original.content||source.base.updated_at!==original.updated_at))
     throw Error("تغير أصل التعديل السابق؛ لا يمكن متابعة تحريره بأمان.");
    let content=sourceContent;
-   if(extraPages){
+   if(extraPages||Object.keys(pageInk).length){
     if(!withinLimit)throw Error("بلغ الدفتر الحد الأقصى للصفحات.");
     const last=parsed.pages[parsed.pages.length-1];
     const make=()=>createPage({paper:last.paper,size:last.size,orientation:last.orientation,tint:last.tint,texture:last.texture,lineSpacing:last.lineSpacing,fontSize:last.fontSize});
-    const pages=[...parsed.pages];
+    const pages=parsed.pages.map(page=>Object.hasOwn(pageInk,page.id)?{...page,strokes:pageInk[page.id]}:page);
     if(text.trim()){
      const page=make();
      page.html=text.trim().split(/\r?\n/).map(line=>"<p>"+(escape(line)||"<br>")+"</p>").join("");
@@ -67,7 +70,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    const saved=await saveOfflineNotebookEdit(edit,password);
    if(!active.current||document.hidden)return;
    setRows(previous=>[saved,...(previous??[])]);
-   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);dirtyRef.current=false;
+   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});dirtyRef.current=false;
    setMessage("حُفظ تعديل محلي مشفّر مستقل. النسخة الأصلية لم تتغير.");
   }catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"تعذر حفظ التعديل المحلي.");}
   finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
@@ -87,7 +90,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    setError("لا يطابق أصل التعديل النسخة المؤرشفة الحالية. يمكن معاينته فقط.");return;
   }
   if(dirty&&!window.confirm("سيتم تجاهل التغييرات غير المحفوظة. متابعة؟"))return;
-  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setRevision(null);setPassword("");setError("");setMessage("");
+  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setRevision(null);setPassword("");setError("");setMessage("");
  };
  const close=()=>{if(!busy&&!drawing&&(!dirty||window.confirm("إغلاق المحرر دون حفظ التغييرات الحالية؟")))onClose();};
  return <section aria-label="التحرير المحلي المشفر" className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm">
@@ -98,10 +101,23 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    {source&&<div className="space-y-2 rounded-xl border border-border p-3"><p role="status">تحرير نسخة محلية محفوظة: {source.draft.title||"بدون عنوان"}</p><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(null)}>البدء من الأصل المؤرشف</button></div>}
    <label className="block">عنوان التعديل المحلي<input className={field} maxLength={2000} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
    <label className="block">نص صفحة إضافية<textarea className={field} rows={6} maxLength={100000} disabled={busy||parsed.pages.length>=36} value={text} onChange={e=>setText(e.target.value)}/></label>
-   {parsed.pages.length>=36&&<p>بلغ الدفتر 36 صفحة؛ يمكن تغيير العنوان فقط.</p>}
+   <div className="space-y-2 rounded-xl border border-border p-3">
+    <label className="block">تحرير حبر صفحة موجودة<select className={field} value={pageId} disabled={busy||drawing||draw} onChange={e=>setPageId(e.target.value)}><option value="">اختر صفحة</option>{parsed.pages.map((page,i)=><option key={page.id} value={page.id}>صفحة {i+1}{Object.hasOwn(pageInk,page.id)?" · معدلة":""}</option>)}</select></label>
+    {Object.keys(pageInk).length>0&&<p role="status">صفحات الحبر المعدلة: {Object.keys(pageInk).length}</p>}
+    {editingPage&&<>
+     <p className="text-xs text-muted-foreground">تحرير طبقة الحبر فقط؛ النصوص والملصقات غير معروضة في مساحة الرسم وتبقى محفوظة دون تغيير. سجل التراجع خاص بجلسة الصفحة الحالية.</p>
+     <OfflineInkPad key={editingPage.id} paper={editingPage} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
+      const updated={...previous};
+      if(JSON.stringify(next)===JSON.stringify(editingPage.strokes))delete updated[editingPage.id];else updated[editingPage.id]=next;
+      return updated;
+     })}/>
+     <button type="button" className={button} disabled={busy||drawing} onClick={()=>setPageId("")}>إنهاء تحرير الصفحة</button>
+    </>}
+   </div>
+   {parsed.pages.length>=36&&<p>بلغ الدفتر 36 صفحة؛ يمكن تغيير العنوان وتحرير حبر الصفحات الحالية دون إضافة صفحات.</p>}
    {parsed.pages.length<36&&drawingPage&&<>
-    {!draw&&<button type="button" className={button} disabled={busy} onClick={()=>setDraw(true)}>إضافة صفحة رسم محلية</button>}
-    {draw&&<OfflineInkPad paper={drawingPage} strokes={strokes} onChange={setStrokes} disabled={busy} onDrawing={setDrawing}/>}
+    {!draw&&<button type="button" className={button} disabled={busy||!!editingPage} onClick={()=>setDraw(true)}>إضافة صفحة رسم محلية</button>}
+    {draw&&<><OfflineInkPad paper={drawingPage} strokes={strokes} onChange={setStrokes} disabled={busy} onDrawing={setDrawing}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>setDraw(false)}>إنهاء الرسم الإضافي</button></>}
    </>}
    {!withinLimit&&<p role="alert">لا تتسع الصفحات المتبقية لكل الإضافات. قلّل النص أو تراجع عن الرسم قبل الحفظ.</p>}
    <label className="block">كلمة مرور التعديل المحلي<input className={field} type="password" autoComplete="off" maxLength={256} disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>
