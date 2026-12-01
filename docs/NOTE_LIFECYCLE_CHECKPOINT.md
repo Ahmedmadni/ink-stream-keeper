@@ -1,0 +1,3 @@
+# Lifecycle note checkpoints
+
+On visibility changes, pagehide, pageshow and connectivity recovery, the existing autosave controller immediately attempts a checkpoint. It retries failed synchronous local persistence for unsaved input, uses the existing serialized compare-and-swap remote save, and never uploads an unresolved conflict or touches clean/unread drafts. Stopped controllers ignore events; listeners are removed on unmount. No unload beacon or authentication bypass. Four deterministic regressions. Remote completion before browser or OS suspension is not guaranteed; device-level Android background/kill/resume testing remains required. CI pending.

@@ -150,6 +150,15 @@ export class NoteAutosave {
     this.update({ draft, localError, canRetryRecovery:false, state: this.snapshot.state === "conflict" ? "conflict" : "dirty" });
     this.schedule();
   }
+  /** Lifecycle checkpoint: local recovery remains synchronous, while the
+   * existing serialized CAS pipeline makes a best-effort remote attempt.
+   * Clean/unread drafts and unresolved conflicts must not trigger cleanup. */
+  checkpoint = (): Promise<void> => {
+    if (!this.active || ["clean", "saved"].includes(this.snapshot.state)) return Promise.resolve();
+    if (this.snapshot.localError) this.persist();
+    if (this.snapshot.state === "conflict") return Promise.resolve();
+    return this.flush();
+  };
   flush = (): Promise<void> => {
     clearTimeout(this.timer);
     if (this.running) return this.running;
