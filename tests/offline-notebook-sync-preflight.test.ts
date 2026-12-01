@@ -43,6 +43,19 @@ test("independent remote title and local body changes stay conflicts, not auto-m
  expect(planOfflineNotebookSync(edit,{...remote,content:"<p>remote changed</p>"},edit.accountId)).toEqual({status:"conflict",comparison:{title:"unchanged",content:"conflict"}});
  expect(planOfflineNotebookSync({...edit,draft:{...edit.draft,title:"local title"}},{...remote,title:"local title"},edit.accountId)).toEqual({status:"conflict",comparison:{title:"same-change",content:"local-only"}});
 });
+test("an explicitly resolved draft is anchored to the exact remote revision",()=>{
+ const {edit,remote}=fixture();remote.title="remote title";
+ const resolution:OfflineNotebookEdit={version:1,accountId:edit.accountId,noteId:edit.noteId,editId:crypto.randomUUID(),
+  base:{title:remote.title,content:remote.content,updated_at:remote.updated_at},
+  draft:{title:remote.title,content:edit.draft.content}};
+ const plan=planOfflineNotebookSync(resolution,remote,edit.accountId);
+ expect(plan.status).toBe("ready");
+ if(plan.status!=="ready")throw Error("expected ready");
+ expect(plan.expected.updated_at).toBe(remote.updated_at);
+ expect(plan.draft).toEqual(resolution.draft);
+ expect(plan.comparison).toEqual({title:"unchanged",content:"local-only"});
+ expect(planOfflineNotebookSync(resolution,{...remote,title:"newer remote title",updated_at:"2026-12-01T08:00:00Z"},edit.accountId).status).toBe("conflict");
+});
 test("malformed local edits cannot generate a preflight",()=>{
  const {edit,remote}=fixture();
  expect(()=>planOfflineNotebookSync({...edit,draft:{...edit.draft,content:"invalid"}},remote,edit.accountId)).toThrow();
