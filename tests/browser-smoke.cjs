@@ -835,7 +835,7 @@ const vaultPinWrites = [];
     remoteFixture.title="تعديل أحدث بعد المقارنة";
     await comparison.getByLabel("كلمة مرور تشفير نسخة الحل").fill(archivePassword);
     await comparison.getByRole("button",{name:"حفظ نسخة الحل محليًا مشفّرة",exact:true}).click();
-    await comparison.getByText("تغيرت نسخة الخادم منذ المقارنة. أعد المقارنة قبل حفظ الحل.",{exact:true}).wait({timeout:20000});
+    await comparison.getByText("تغيرت نسخة الخادم منذ المقارنة. أعد المقارنة قبل حفظ الحل.",{exact:true}).waitFor({timeout:20000});
     await localEditor.getByRole("heading",{name:"التعديلات المحلية المحفوظة (2)",exact:true}).waitFor();
     remoteFixture.title="تعديل من جهاز آخر";
     await comparison.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
