@@ -347,3 +347,39 @@ describe("recovery read failures remain visible and retry safely",()=>{
     expect(controller.getSnapshot().draft.content).toBe("new edit");expect(controller.getSnapshot().recoveryReadError).toBe(true);controller.stop();
   });
 });
+
+describe("note lifecycle checkpoints",()=>{
+  test("background and resume events share one in-flight save without changing newer input",async()=>{
+    const {controller,calls,store}=setup();
+    controller.edit({content:"first"});
+    const pending=controller.checkpoint();
+    expect(controller.checkpoint()).toBe(pending);expect(calls).toHaveLength(1);
+    controller.edit({content:"newer"});
+    expect(store.read()?.draft.content).toBe("newer");
+    calls[0].response.resolve(version("first",1));await Promise.resolve();
+    expect(calls[1].draft.content).toBe("newer");
+    calls[1].response.resolve(version("newer",2));await pending;
+    expect(controller.getSnapshot().state).toBe("saved");controller.stop();
+  });
+  test("checkpoint retries a failed synchronous local write before remote save",async()=>{
+    let failing=true,writes=0,stored:StoredNoteDraft|null=null;
+    const store:NoteDraftStore={read:()=>stored,write:v=>{writes++;if(failing)throw Error("quota");stored=v;},clearSaved:()=>{},discard:()=>{}};
+    const response=deferred<NoteVersion>();const controller=new NoteAutosave(base,store,()=>response.promise,60000);controller.start();
+    controller.edit({content:"draft"});expect(controller.getSnapshot().localError).toBe(true);
+    failing=false;const pending=controller.checkpoint();expect(writes).toBe(2);expect(store.read()?.draft.content).toBe("draft");
+    expect(controller.getSnapshot().localError).toBe(false);response.resolve(version("draft",1));await pending;controller.stop();
+  });
+  test("unread recovery and stopped editors are not cleared or uploaded by lifecycle",async()=>{
+    let clears=0,saves=0;
+    const store:NoteDraftStore={read:()=>{throw Error("unread");},write:()=>{},clearSaved:()=>{clears++;},discard:()=>{}};
+    const controller=new NoteAutosave(base,store,async()=>{saves++;return base;},60000);
+    controller.start();await controller.checkpoint();expect(clears).toBe(0);expect(saves).toBe(0);expect(controller.getSnapshot().recoveryReadError).toBe(true);
+    controller.edit({content:"dirty"});controller.stop();await controller.checkpoint();expect(saves).toBe(0);
+  });
+  test("checkpoint does not upload an unresolved conflict",async()=>{
+    const {controller,calls,store}=setup();controller.edit({content:"mine"});const pending=controller.flush();
+    calls[0].response.reject(new NoteConflict(version("remote",1)));await pending;
+    await controller.checkpoint();expect(calls).toHaveLength(1);expect(controller.getSnapshot().state).toBe("conflict");
+    expect(store.read()?.draft.content).toBe("mine");controller.stop();
+  });
+});

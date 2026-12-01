@@ -38,13 +38,20 @@ export function useNoteAutosave(note: Note) {
   });
   useEffect(() => {
     controller.start();
-    const retry = () => {
-      void controller.flush();
-    };
-    window.addEventListener("online", retry);
+    const checkpoint = () => { void controller.checkpoint(); };
+    // A hidden page may be suspended immediately. Local writes remain
+    // synchronous; remote completion before suspension is not guaranteed.
+    const visibility = () => { checkpoint(); };
+    window.addEventListener("online", checkpoint);
+    window.addEventListener("pagehide", checkpoint);
+    window.addEventListener("pageshow", checkpoint);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       controller.stop();
-      window.removeEventListener("online", retry);
+      window.removeEventListener("online", checkpoint);
+      window.removeEventListener("pagehide", checkpoint);
+      window.removeEventListener("pageshow", checkpoint);
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, [controller]);
   useEffect(() => controller.receiveRemote(note), [controller, note]);
