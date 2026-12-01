@@ -94,8 +94,8 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    if(!original||original.user_id!==accountId||original.updated_at!==note.updated_at||original.content!==note.content||original.title!==note.title)
     throw Error("تغيرت النسخة الأصلية المحلية. افتح الأرشيف مجددًا قبل إنشاء تعديل جديد.");
    if(!active.current||document.hidden)return;
-   if(source&&(source.accountId!==accountId||source.noteId!==note.id||source.base.title!==original.title||source.base.content!==original.content||source.base.updated_at!==original.updated_at))
-    throw Error("تغير أصل التعديل السابق؛ لا يمكن متابعة تحريره بأمان.");
+   if(source&&(source.accountId!==accountId||source.noteId!==note.id))
+    throw Error("هوية النسخة المحلية السابقة غير مطابقة.");
    let content=sourceContent;
    if(extraPages||Object.keys(pageInk).length||Object.keys(pageHtml).length||Object.keys(pageStickers).length){
     if(!withinLimit)throw Error("بلغ الدفتر الحد الأقصى للصفحات.");
@@ -110,7 +110,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
     if(strokes.length)pages.push({...make(),strokes});
     content=serializeNotebook({...parsed,pages});
    }
-   const edit:OfflineNotebookEdit={version:1,accountId,noteId:note.id,editId:crypto.randomUUID(),base:{title:note.title,content:note.content,updated_at:note.updated_at},draft:{title,content}};
+   const edit:OfflineNotebookEdit={version:1,accountId,noteId:note.id,editId:crypto.randomUUID(),base:source?.base??{title:note.title,content:note.content,updated_at:note.updated_at},draft:{title,content}};
    const saved=await saveOfflineNotebookEdit(edit,password);
    if(!active.current||document.hidden)return;
    setRows(previous=>[saved,...(previous??[])]);
@@ -130,8 +130,8 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  };
  const switchSource=(edit:OfflineNotebookEdit|null)=>{
   if(busy||saving.current||drawing)return;
-  if(edit&&(edit.accountId!==accountId||edit.noteId!==note.id||edit.base.title!==note.title||edit.base.content!==note.content||edit.base.updated_at!==note.updated_at)){
-   setError("لا يطابق أصل التعديل النسخة المؤرشفة الحالية. يمكن معاينته فقط.");return;
+  if(edit&&(edit.accountId!==accountId||edit.noteId!==note.id)){
+   setError("هوية التعديل المحلي لا تطابق المذكرة الحالية. يمكن معاينته فقط.");return;
   }
   if(dirty&&!window.confirm("سيتم تجاهل التغييرات غير المحفوظة. متابعة؟"))return;
   setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setStickerEdits({});setAppendText("");setRevision(null);setPassword("");setError("");setMessage("");
@@ -142,7 +142,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   <p className="text-muted-foreground">غيّر العنوان أو أضف صفحات نصية ورسمًا بالقلم. يمكنك متابعة نسخة محفوظة وإنشاء نسخة مشفرة مستقلة دون تغيير الأصل أو رفع البيانات للخادم.</p>
   <p className="rounded-lg bg-warning/10 p-3">احفظ التعديل صراحة قبل قفل الأرشيف أو مغادرة التطبيق؛ التعديلات غير المحفوظة تضيع عند القفل التلقائي.</p>
   {!parsed?<p role="alert">تعذر قراءة الدفتر؛ لم يتم تغيير الأصل.</p>:<>
-   {source&&<div className="space-y-2 rounded-xl border border-border p-3"><p role="status">تحرير نسخة محلية محفوظة: {source.draft.title||"بدون عنوان"}</p><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(null)}>البدء من الأصل المؤرشف</button></div>}
+   {source&&<div className="space-y-2 rounded-xl border border-border p-3"><p role="status">تحرير نسخة محلية محفوظة: {source.draft.title||"بدون عنوان"}</p><p className="text-xs text-muted-foreground">أساس هذه النسخة: {new Date(source.base.updated_at).toLocaleString("ar-SA")} — أي تغيير لاحق على الخادم سيظهر كتعارض جديد عند المقارنة.</p><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(null)}>البدء من الأصل المؤرشف</button></div>}
    <label className="block">عنوان التعديل المحلي<input className={field} maxLength={2000} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
    <label className="block">نص صفحة إضافية<textarea className={field} rows={6} maxLength={100000} disabled={busy||parsed.pages.length>=36} value={text} onChange={e=>setText(e.target.value)}/></label>
    <div className="space-y-2 rounded-xl border border-border p-3">
