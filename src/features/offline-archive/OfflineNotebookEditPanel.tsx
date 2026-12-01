@@ -41,12 +41,27 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const [pageInk,setPageInk]=useState<Record<string,InkStroke[]>>({});
  const editingPage=parsed?.pages.find(page=>page.id===pageId);
  const [pageHtml,setPageHtml]=useState<Record<string,string>>({});
- const [pageStickers,setPageStickers]=useState<Record<string,PageSticker[]>>({});
- const currentStickers=editingPage?(pageStickers[editingPage.id]??editingPage.stickers):[];
- const updateStickers=(next:PageSticker[])=>{if(!editingPage)return;setPageStickers(previous=>{
-  const updated={...previous};if(JSON.stringify(next)===JSON.stringify(editingPage.stickers))delete updated[editingPage.id];else updated[editingPage.id]=next;
-  return updated;
- });};
+ const [stickerEdits,setStickerEdits]=useState<Record<string,{past:PageSticker[][];present:PageSticker[];future:PageSticker[][]}>>({});
+ const pageStickers=useMemo(()=>Object.fromEntries(Object.entries(stickerEdits).filter(([id,entry])=>JSON.stringify(entry.present)!==JSON.stringify(parsed?.pages.find(page=>page.id===id)?.stickers)).map(([id,entry])=>[id,entry.present])),[stickerEdits,parsed]);
+ const stickerEntry=editingPage?stickerEdits[editingPage.id]:undefined;
+ const currentStickers=editingPage?(stickerEntry?.present??editingPage.stickers):[];
+ const updateStickers=(next:PageSticker[])=>{
+  if(!editingPage)return;
+  setStickerEdits(previous=>{
+   const entry=previous[editingPage.id]??{past:[],present:editingPage.stickers,future:[]};
+   if(JSON.stringify(entry.present)===JSON.stringify(next))return previous;
+   return {...previous,[editingPage.id]:{past:[...entry.past,entry.present].slice(-30),present:next,future:[]}};
+  });
+ };
+ const stepStickers=(direction:"undo"|"redo")=>{
+  if(!editingPage)return;
+  setStickerEdits(previous=>{
+   const entry=previous[editingPage.id];if(!entry)return previous;
+   if(direction==="undo"&&entry.past.length)return {...previous,[editingPage.id]:{past:entry.past.slice(0,-1),present:entry.past[entry.past.length-1],future:[entry.present,...entry.future].slice(0,30)}};
+   if(direction==="redo"&&entry.future.length)return {...previous,[editingPage.id]:{past:[...entry.past,entry.present].slice(-30),present:entry.future[0],future:entry.future.slice(1)}};
+   return previous;
+  });
+ };
  const [appendText,setAppendText]=useState("");
  const currentHtml=editingPage?(pageHtml[editingPage.id]??editingPage.html):"";
  const plainText=editingPage?plainPageText(currentHtml):null;
@@ -98,7 +113,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    const saved=await saveOfflineNotebookEdit(edit,password);
    if(!active.current||document.hidden)return;
    setRows(previous=>[saved,...(previous??[])]);
-   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setPageStickers({});setAppendText("");dirtyRef.current=false;
+   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setStickerEdits({});setAppendText("");dirtyRef.current=false;
    setMessage("حُفظ تعديل محلي مشفّر مستقل. النسخة الأصلية لم تتغير.");
   }catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"تعذر حفظ التعديل المحلي.");}
   finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
@@ -118,7 +133,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    setError("لا يطابق أصل التعديل النسخة المؤرشفة الحالية. يمكن معاينته فقط.");return;
   }
   if(dirty&&!window.confirm("سيتم تجاهل التغييرات غير المحفوظة. متابعة؟"))return;
-  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setPageStickers({});setAppendText("");setRevision(null);setPassword("");setError("");setMessage("");
+  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setStickerEdits({});setAppendText("");setRevision(null);setPassword("");setError("");setMessage("");
  };
  const close=()=>{if(!busy&&!drawing&&(!dirty||window.confirm("إغلاق المحرر دون حفظ التغييرات الحالية؟")))onClose();};
  return <section aria-label="التحرير المحلي المشفر" className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm">
@@ -139,7 +154,8 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
      <div className="flex gap-2"><button type="button" className={button} disabled={busy||drawing||!appendText.trim()||currentHtml.length+textParagraphs(appendText).length>1000000} onClick={()=>{updatePageHtml(currentHtml+textParagraphs(appendText));setAppendText("");}}>إلحاق النص بالصفحة</button><button type="button" className={button} disabled={busy||drawing||!appendText} onClick={()=>setAppendText("")}>إلغاء النص الإضافي</button></div>
      <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageHtml,editingPage.id)||!!appendText.trim()} onClick={()=>{if(window.confirm("استعادة النص الأصلي لهذه الصفحة؟"))updatePageHtml(editingPage.html);}}>استعادة نص الصفحة الأصلي</button>
      <OfflineStickerControls key={"stickers-"+editingPage.id} page={editingPage} stickers={currentStickers} disabled={busy||drawing} onChange={updateStickers}/>
-     <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageStickers,editingPage.id)} onClick={()=>{if(window.confirm("استعادة ملصقات الصفحة الأصلية؟"))setPageStickers(previous=>{const updated={...previous};delete updated[editingPage.id];return updated;});}}>استعادة ملصقات الصفحة الأصلية</button>
+     <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageStickers,editingPage.id)} onClick={()=>{if(window.confirm("استعادة ملصقات الصفحة الأصلية؟"))updateStickers(editingPage.stickers);}}>استعادة ملصقات الصفحة الأصلية</button>
+     <div className="flex flex-wrap gap-2" aria-label="سجل تعديل الملصقات"><button type="button" className={button} disabled={busy||drawing||!stickerEntry?.past.length} onClick={()=>stepStickers("undo")}>تراجع عن الملصقات</button><button type="button" className={button} disabled={busy||drawing||!stickerEntry?.future.length} onClick={()=>stepStickers("redo")}>إعادة تعديل الملصقات</button><p className="text-xs text-muted-foreground">سجل مستقل لكل صفحة، يحتفظ بآخر 30 خطوة أثناء جلسة التحرير.</p></div>
      <OfflineInkPad key={editingPage.id} showArtwork onStickerChange={updateStickers} paper={{...editingPage,html:currentHtml,stickers:currentStickers}} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
       const updated={...previous};
       if(JSON.stringify(next)===JSON.stringify(editingPage.strokes))delete updated[editingPage.id];else updated[editingPage.id]=next;
