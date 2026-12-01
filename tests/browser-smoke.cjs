@@ -852,6 +852,8 @@ const vaultPinWrites = [];
     await localEditor.getByLabel("كلمة مرور التعديل المحلي").fill(archivePassword);
     await localEditor.getByRole("button",{name:/فتح التعديل المحلي 1/}).click();
     await localEditor.getByRole("heading",{name:"تعديل من جهاز آخر",exact:true}).waitFor();
+    await revisionReader.getByRole("button",{name:"التالية",exact:true}).click();
+    await revisionReader.getByRole("button",{name:"التالية",exact:true}).click();
     await revisionReader.getByText("إضافة محلية <اختبار>",{exact:true}).waitFor();
     await localEditor.getByLabel("كلمة مرور التعديل المحلي").fill(archivePassword);
     await localEditor.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
