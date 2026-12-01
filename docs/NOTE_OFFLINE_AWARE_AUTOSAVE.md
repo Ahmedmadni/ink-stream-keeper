@@ -1,0 +1,3 @@
+# Offline-aware autosave
+
+Treat browser connectivity as a hint. Pause new remote writes and debounce while explicitly offline; preserve immediate local draft persistence and in-flight CAS acknowledgements. Resume through the existing serialized checkpoint on reconnect. If a newer edit remains after an in-flight acknowledgement while offline, rebase it durably and leave it dirty. Conflicts and unread recovery remain protected. An offline status message distinguishes local write failures. Four deterministic regression tests; CI pending. This supports editing already-open notes, not opening every note offline or full offline-first storage. Browser connectivity is not a server reachability guarantee.

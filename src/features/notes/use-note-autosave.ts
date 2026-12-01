@@ -37,21 +37,25 @@ export function useNoteAutosave(note: Note) {
     enableBeforeUnload: needsProtection,
   });
   useEffect(() => {
+    // Read the initial connectivity hint before scheduling recovered drafts.
+    void controller.setOnline(navigator.onLine !== false);
     controller.start();
-    const checkpoint = () => { void controller.checkpoint(); };
-    // A hidden page may be suspended immediately. Local writes remain
-    // synchronous; remote completion before suspension is not guaranteed.
-    const visibility = () => { checkpoint(); };
-    window.addEventListener("online", checkpoint);
+    const checkpoint = () => { void controller.setOnline(navigator.onLine !== false); };
+    const offline = () => { void controller.setOnline(false); };
+    const online = () => { void controller.setOnline(true); };
+    // Local persistence remains synchronous; suspension may interrupt a request.
+    window.addEventListener("online", online);
+    window.addEventListener("offline", offline);
     window.addEventListener("pagehide", checkpoint);
     window.addEventListener("pageshow", checkpoint);
-    document.addEventListener("visibilitychange", visibility);
+    document.addEventListener("visibilitychange", checkpoint);
     return () => {
       controller.stop();
-      window.removeEventListener("online", checkpoint);
+      window.removeEventListener("online", online);
+      window.removeEventListener("offline", offline);
       window.removeEventListener("pagehide", checkpoint);
       window.removeEventListener("pageshow", checkpoint);
-      document.removeEventListener("visibilitychange", visibility);
+      document.removeEventListener("visibilitychange", checkpoint);
     };
   }, [controller]);
   useEffect(() => controller.receiveRemote(note), [controller, note]);
