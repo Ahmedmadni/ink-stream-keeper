@@ -6,6 +6,7 @@ import { plainTextFromHtml } from "@/lib/format";
 import type { OfflineSnapshot } from "@/features/offline-archive/crypto";
 import {isNotebookContent} from "@/features/notebook/model";
 import {OfflineNotebookReader} from "@/features/offline-archive/OfflineNotebookReader";
+import {OfflineNotebookEditPanel} from "@/features/offline-archive/OfflineNotebookEditPanel";
 import {
   deleteOfflineArchive, listOfflineArchives, openOfflineArchive,
   type OfflineSnapshotMetadata,
@@ -22,6 +23,7 @@ function OfflineArchiveReader() {
   const [selectedAccount, setSelectedAccount] = useState("");
   const [password, setPassword] = useState("");
   const [archive, setArchive] = useState<OfflineSnapshot | null>(null);
+  const [editing,setEditing]=useState(false);
   const [tab, setTab] = useState<"notes" | "tasks">("notes");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -48,6 +50,7 @@ function OfflineArchiveReader() {
     const hide = () => {
       if (!document.hidden) return;
       generation.current++;
+      setEditing(false);
       setArchive(null);
       setPassword("");
       setSelectedId(null);
@@ -86,6 +89,7 @@ function OfflineArchiveReader() {
   };
   const lock = () => {
     generation.current++;
+    setEditing(false);
     setArchive(null);
     setSelectedId(null);
     setSearch("");
@@ -126,7 +130,7 @@ function OfflineArchiveReader() {
           <div>
             <h1 className="text-2xl font-bold">الأرشيف المحلي المشفّر</h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              القراءة فقط دون اتصال؛ لا يتم إرسال بيانات من هذا الأرشيف إلى الخادم.
+              قراءة وتعديلات محلية محدودة دون اتصال؛ لا تُرسل البيانات إلى الخادم.
             </p>
           </div>
           <Link to="/auth" className="flex min-h-11 items-center gap-1 rounded-xl bg-secondary px-3 text-sm">
@@ -195,6 +199,8 @@ function OfflineArchiveReader() {
               </>
             )}
           </section>
+        ) : editing&&selectedNote ? (
+          <OfflineNotebookEditPanel key={selectedNote.id} note={selectedNote} accountId={archive.accountId} onClose={()=>setEditing(false)}/>
         ) : (
           <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-card p-3 text-sm">
@@ -256,7 +262,7 @@ function OfflineArchiveReader() {
                   <>
                     <h2 className="mb-3 break-words text-lg font-bold">{selectedNote.title || "بدون عنوان"}</h2>
                     {isNotebookContent(selectedNote.content)
-                      ? <OfflineNotebookReader key={selectedNote.id} content={selectedNote.content}/>
+                      ? <><OfflineNotebookReader key={selectedNote.id} content={selectedNote.content}/><button type="button" className="mt-3 min-h-11 w-full rounded-xl bg-secondary px-3 font-medium" onClick={()=>setEditing(true)}>تحرير محلي محدود</button></>
                       : <p className="whitespace-pre-wrap break-words leading-7">{plainTextFromHtml(selectedNote.content)}</p>}
                   </>
                 ) : selectedTask ? (
@@ -278,7 +284,7 @@ function OfflineArchiveReader() {
         )}
         {error && <p role="alert" className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
         <p className="text-xs leading-6 text-muted-foreground">
-          هذه نسخة سابقة محفوظة، وليست البيانات الحية. لا تتيح إنشاء أو تعديل عناصر، ولا تعرض الخزنة أو المرفقات.
+          هذه نسخة سابقة محفوظة، وليست البيانات الحية. تعديلات الدفاتر المحلية نسخ مشفّرة مستقلة دون مزامنة؛ المهام للقراءة فقط، والخزنة والمرفقات غير متاحة.
         </p>
       </div>
     </main>
