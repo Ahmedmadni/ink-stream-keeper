@@ -207,6 +207,13 @@ function NoteEditor({ note }: { note: Note }) {
       </header>
 
       <div className="px-3 pt-1 sm:px-5">
+        {snapshot.recoveryReadError && (
+          <div role="alert" className="mb-4 rounded-xl bg-warning/10 p-3 text-sm">
+            <p>تعذر قراءة المسودات المحلية عند فتح المذكرة. قد توجد تعديلات سابقة لم تُستعد؛ النسخة المعروضة لا تثبت عدم وجودها.</p>
+            {snapshot.canRetryRecovery ? <button type="button" onClick={()=>controller.retryRecovery()} className="mt-2 min-h-11 rounded-lg bg-card px-3 font-semibold text-primary">إعادة محاولة استعادة المسودة</button>
+              : <p className="mt-1">حفاظًا على تعديلاتك الجديدة، أوقفنا الاستعادة التلقائية لهذه الجلسة. احفظ عملك وافحص المسودات المحلية قبل إعادة فتح المذكرة.</p>}
+          </div>
+        )}
         {snapshot.localError && !["clean", "saved"].includes(snapshot.state) && (
           <p
             role="alert"

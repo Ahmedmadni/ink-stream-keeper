@@ -1,0 +1,3 @@
+# Recovery read failures
+
+A failed initial local-draft read is a distinct warning from a failed local write. Opening a note no longer clears unread revisions. Explicit retry is available only while the editor is untouched and clean. It restores a readable local draft or surfaces a conflict against the current remote base, without redundant initial writes. Any real user edit disables recovery retry for the session; the warning remains visible even after a later successful save. No automatic deletion of unread revisions and no storage-format changes. Three deterministic tests; CI pending. This does not guarantee recovery of damaged or physically lost storage.

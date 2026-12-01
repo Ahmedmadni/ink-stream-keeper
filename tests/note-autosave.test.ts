@@ -315,3 +315,35 @@ describe("draft readback integrity",()=>{
     expect(storage.getItem(key)).toBe(raw);expect(storage.getItem(key+"-wrong")).toBe(raw);
   });
 });
+
+describe("recovery read failures remain visible and retry safely",()=>{
+  function recoveryStore(value:StoredNoteDraft|null){
+    let fail=true,clears=0,writes=0;
+    const store:NoteDraftStore={read:()=>{if(fail)throw Error("read unavailable");return value;},write:()=>{writes++;},clearSaved:()=>{clears++;},discard:()=>{}};
+    return {store,allow:()=>{fail=false;},clears:()=>clears,writes:()=>writes};
+  }
+  test("startup does not hide a failed recovery read or clear unread revisions",()=>{
+    const f=recoveryStore({base,draft:{title:base.title,content:"recovered"}});
+    const controller=new NoteAutosave(base,f.store,async()=>base,60000);
+    controller.start();expect(controller.getSnapshot().recoveryReadError).toBe(true);expect(f.clears()).toBe(0);
+    controller.retryRecovery();expect(controller.getSnapshot().recoveryReadError).toBe(true);
+    f.allow();controller.retryRecovery();expect(controller.getSnapshot().draft.content).toBe("recovered");
+    expect(controller.getSnapshot().state).toBe("dirty");expect(controller.getSnapshot().recovered).toBe(true);
+    expect(controller.getSnapshot().recoveryReadError).toBe(false);expect(f.writes()).toBe(0);controller.stop();
+  });
+  test("retry retains conflict with the original base when remote differs",()=>{
+    const f=recoveryStore({base,draft:{title:base.title,content:"mine"}});
+    const remote=version("remote",1),controller=new NoteAutosave(remote,f.store,async()=>remote,60000);
+    controller.start();f.allow();controller.retryRecovery();
+    expect(controller.getSnapshot().state).toBe("conflict");expect(controller.getSnapshot().remote).toEqual(remote);
+    expect(controller.getSnapshot().draft.content).toBe("mine");expect(f.writes()).toBe(0);controller.stop();
+  });
+  test("new edits permanently disable recovery retry in the current session",async()=>{
+    const f=recoveryStore({base,draft:{title:base.title,content:"old local"}});
+    const controller=new NoteAutosave(base,f.store,async()=>version("new edit",1),60000);
+    controller.start();controller.edit({content:"new edit"});f.allow();controller.retryRecovery();
+    expect(controller.getSnapshot().draft.content).toBe("new edit");expect(controller.getSnapshot().canRetryRecovery).toBe(false);
+    await controller.flush();controller.retryRecovery();
+    expect(controller.getSnapshot().draft.content).toBe("new edit");expect(controller.getSnapshot().recoveryReadError).toBe(true);controller.stop();
+  });
+});

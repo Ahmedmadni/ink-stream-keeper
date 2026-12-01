@@ -13,6 +13,8 @@ export type NoteSaveSnapshot = {
   state: SaveState;
   localError: boolean;
   recovered: boolean;
+  recoveryReadError: boolean;
+  canRetryRecovery: boolean;
   remote: NoteVersion | null;
 };
 export class NoteConflict extends Error {
@@ -51,7 +53,9 @@ export class NoteAutosave {
     this.snapshot = {
       draft: recovered ? { ...local!.draft } : { title: initial.title, content: initial.content },
       state: conflict ? "conflict" : recovered ? "dirty" : "clean",
-      localError,
+      localError: false,
+      recoveryReadError: localError,
+      canRetryRecovery: localError,
       recovered,
       remote: conflict ? initial : null,
     };
@@ -75,7 +79,27 @@ export class NoteAutosave {
       this.persist();
       this.schedule();
     }
-    if (this.snapshot.state === "clean") this.clearSaved(this.base);
+    if (this.snapshot.state === "clean" && !this.snapshot.recoveryReadError) this.clearSaved(this.base);
+  }
+  /** Only recover over an untouched editor. A failed initial read must stay
+   * visible even if later writes succeed; never replace new user input. */
+  retryRecovery() {
+    if (!this.active || !this.snapshot.canRetryRecovery || this.running ||
+        this.snapshot.state !== "clean" || !sameText(this.snapshot.draft,this.base)) return;
+    let local: StoredNoteDraft | null;
+    try { local=this.store.read(); } catch { return; }
+    if (!local || sameText(local.draft,this.base)) {
+      this.update({recoveryReadError:false,canRetryRecovery:false});
+      this.clearSaved(this.base);
+      return;
+    }
+    const remote=this.base;
+    const conflict=!sameText(local.base,remote);
+    if(conflict)this.base={...local.base};
+    this.update({draft:{...local.draft},state:conflict?"conflict":"dirty",recovered:true,
+      recoveryReadError:false,canRetryRecovery:false,remote:conflict?remote:null,localError:false});
+    // Already durable: no redundant rewrite before the initial remote attempt.
+    if(!conflict)this.schedule();
   }
   stop() {
     this.active = false;
@@ -123,7 +147,7 @@ export class NoteAutosave {
     // Persist synchronously before publishing the edit and its local-save result.
     // Subscribers must never see the new draft with the previous persistence status.
     const localError = this.writeDraft(draft);
-    this.update({ draft, localError, state: this.snapshot.state === "conflict" ? "conflict" : "dirty" });
+    this.update({ draft, localError, canRetryRecovery:false, state: this.snapshot.state === "conflict" ? "conflict" : "dirty" });
     this.schedule();
   }
   flush = (): Promise<void> => {
