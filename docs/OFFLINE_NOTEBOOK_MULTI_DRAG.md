@@ -1,0 +1,3 @@
+# Offline multiple selection and free drag
+
+Adds explicit multiple-selection mode, direct hit toggling, select all and numbered checkboxes. Drag previews from the immutable gesture source with a small motion threshold; pointer-up commits once, cancel/blur/lost capture discards. Movement uses conservative painted bounds and shared ink geometry; group scale/rotation also use the shared transform. Undo/redo preserve original samples and prune deleted selections. Browser test exercises two strokes, group dragging, exact undo/redo and removal of second stroke before encrypted save. No changes to original archive or server synchronization. CI and physical stylus validation pending.

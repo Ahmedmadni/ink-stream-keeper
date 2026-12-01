@@ -9,7 +9,7 @@ import {transformInk} from "@/features/notebook/ink-transform";
 import type {InkStroke,NotebookPage,PageSticker} from "@/features/notebook/model";
 
 type Props={paper:NotebookPage;strokes:InkStroke[];onChange:(strokes:InkStroke[])=>void;disabled:boolean;onDrawing:(drawing:boolean)=>void};
-type Gesture={pointerId:number;kind:"draw";stroke:InkStroke}|{pointerId:number;kind:"erase";last:Point;preview:InkStroke[];radius:number;mode:"segment"|"stroke";failed:boolean};
+type Gesture={pointerId:number;kind:"draw";stroke:InkStroke}|{pointerId:number;kind:"erase";last:Point;preview:InkStroke[];radius:number;mode:"segment"|"stroke";failed:boolean}|{pointerId:number;kind:"move";source:InkStroke[];ids:Set<string>;start:Point;preview:InkStroke[];moved:boolean;toggleOff:string|null;radius:number};
 const control="min-h-11 rounded-lg border border-border bg-background px-3 disabled:opacity-40";
 const EMPTY_STICKERS:PageSticker[]=[];
 const marks=(strokes:InkStroke[])=>({strokes,stickers:EMPTY_STICKERS});
@@ -25,9 +25,13 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
  const [eraser,setEraser]=useState<"segment"|"stroke">("segment"),[eraserWidth,setEraserWidth]=useState(20);
  const [live,setLive]=useState<InkStroke|null>(null),[warning,setWarning]=useState("");
  const [preview,setPreview]=useState<InkStroke[]|null>(null),[drawing,setDrawing]=useState(false);
- const [selectedId,setSelectedId]=useState("");
- const selected=strokes.find(stroke=>stroke.id===selectedId);
- const selectedIds=selected?new Set([selected.id]):undefined;
+ const [multiple,setMultiple]=useState(false);
+ const [selection,setSelection]=useState<Set<string>>(()=>new Set());
+ const selectedIds=new Set(strokes.filter(stroke=>selection.has(stroke.id)).map(stroke=>stroke.id));
+ const selected=strokes.find(stroke=>selectedIds.has(stroke.id));
+ const toggleSelection=(id:string)=>{
+  setSelection(previous=>{const next=new Set(previous);if(next.has(id))next.delete(id);else next.add(id);return next;});
+ };
  const history=useRef(new InkHistory());
  const [historyVersion,bumpHistory]=useState(0);void historyVersion;
  const gesture=useRef<Gesture|null>(null);
@@ -47,28 +51,46 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
  const commit=(next:InkStroke[])=>{
   if(next===strokes)return;
   history.current.record(paper.id,marks(strokes),marks(next));
-  onChange(next);bumpHistory(v=>v+1);
+  onChange(next);setSelection(previous=>new Set(next.filter(stroke=>previous.has(stroke.id)).map(stroke=>stroke.id)));bumpHistory(v=>v+1);
  };
  const undo=()=>{
   const value=history.current.undo(paper.id);
-  if(value){onChange(value.strokes);bumpHistory(v=>v+1);}
+  if(value){onChange(value.strokes);setSelection(previous=>new Set(value.strokes.filter(stroke=>previous.has(stroke.id)).map(stroke=>stroke.id)));bumpHistory(v=>v+1);}
  };
  const redo=()=>{
   const value=history.current.redo(paper.id);
-  if(value){onChange(value.strokes);bumpHistory(v=>v+1);}
+  if(value){onChange(value.strokes);setSelection(previous=>new Set(value.strokes.filter(stroke=>previous.has(stroke.id)).map(stroke=>stroke.id)));bumpHistory(v=>v+1);}
+ };
+ const checkedMove=(source:InkStroke[],ids:Set<string>,dx:number,dy:number)=>{
+  let left=-Infinity,right=Infinity,top=-Infinity,bottom=Infinity;
+  for(const stroke of source){
+   if(!ids.has(stroke.id))continue;
+   const bounds=visibleInkBounds(stroke,layout.aspect);
+   if(!bounds)continue;
+   const radius=stroke.width/2;
+   left=Math.max(left,radius-bounds.x);
+   right=Math.min(right,1000-radius-bounds.x-bounds.width);
+   top=Math.max(top,radius/layout.aspect-bounds.y);
+   bottom=Math.min(bottom,1000-radius/layout.aspect-bounds.y-bounds.height);
+  }
+  if(left>right||top>bottom||![left,right,top,bottom,dx,dy].every(Number.isFinite))
+   throw Error("تعذر تحريك التحديد داخل حدود الورقة.");
+  // Do not move a clipped mark automatically on an axis without user movement.
+  const x=dx===0?0:Math.max(left,Math.min(right,dx)),y=dy===0?0:Math.max(top,Math.min(bottom,dy));
+  const next=moveInk(source,ids,x,y,layout.aspect);
+  for(const stroke of next){
+   if(!ids.has(stroke.id)||stroke===source.find(item=>item.id===stroke.id))continue;
+   const bounds=visibleInkBounds(stroke,layout.aspect),radius=stroke.width/2;
+   if(!bounds||bounds.x-radius < -1e-5||bounds.y-radius/layout.aspect < -1e-5||
+      bounds.x+bounds.width+radius>1000.00001||bounds.y+bounds.height+radius/layout.aspect>1000.00001)
+      throw Error("قد يخرج الحبر عن حدود الورقة؛ اختر حركة أصغر.");
+  }
+  return next;
  };
  const editSelection=(action:"move"|"transform",a:number,b:number)=>{
-  if(disabled||gesture.current||!selectedIds||!selected)return;
+  if(disabled||gesture.current||!selectedIds.size)return;
   try{
-   const next=action==="move"?moveInk(strokes,selectedIds,a,b,layout.aspect):transformInk(strokes,selectedIds,{scale:a,rotation:b},layout.aspect);
-   // Shared movement clamps centerlines; also reject clipped painted tips.
-   const changed=next.find(stroke=>stroke.id===selected.id);
-   if(changed&&changed!==selected){
-    const bounds=visibleInkBounds(changed,layout.aspect),radius=changed.width/2;
-    if(!bounds||bounds.x-radius < -1e-5||bounds.y-radius/layout.aspect < -1e-5||
-      bounds.x+bounds.width+radius>1000.00001||bounds.y+bounds.height+radius/layout.aspect>1000.00001)
-      throw Error("قد يخرج الحبر عن حدود الورقة؛ اختر حركة أو حجمًا أصغر.");
-   }
+   const next=action==="move"?checkedMove(strokes,selectedIds,a,b):transformInk(strokes,selectedIds,{scale:a,rotation:b},layout.aspect);
    commit(next);setWarning("");
   }catch(error){setWarning(error instanceof Error?error.message:"تعذر تعديل التحديد.");}
  };
@@ -96,7 +118,14 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
   if(tool==="select"){
    const radius=Math.min(70,Math.max(3,1000*10/rect.width));
    const hit=[...strokes].reverse().find(stroke=>hitStroke(stroke,sample.point,sample.point,radius,layout.aspect));
-   setSelectedId(hit?.id??"");setWarning("");return;
+   setWarning("");
+   if(!hit){if(!multiple)setSelection(new Set());return;}
+   const already=selectedIds.has(hit.id);
+   const ids=multiple?new Set([...selectedIds,hit.id]):new Set([hit.id]);
+   setSelection(ids);
+   try{e.currentTarget.setPointerCapture(e.pointerId);}catch{return;}
+   gesture.current={pointerId:e.pointerId,kind:"move",source:strokes,ids,start:sample.point,preview:strokes,moved:false,toggleOff:multiple&&already?hit.id:null,radius:Math.max(2,1000*3/rect.width)};
+   setDrawing(true);onDrawing(true);return;
   }
   try{e.currentTarget.setPointerCapture(e.pointerId);}catch{return;}
   setDrawing(true);onDrawing(true);setWarning("");
@@ -116,6 +145,20 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
    for(const event of events)erase(current,capture(event,rect).point);
    return;
   }
+  if(current.kind==="move"){
+   const point=capture(native,rect).point;
+   const dx=point[0]-current.start[0],dy=point[1]-current.start[1];
+   if(!current.moved&&Math.hypot(dx,dy*layout.aspect)<current.radius)return;
+   current.moved=true;
+   try{
+    current.preview=checkedMove(current.source,current.ids,dx,dy);
+    setPreview(current.preview);setWarning("");
+   }catch(error){
+    current.preview=current.source;setPreview(null);
+    setWarning(error instanceof Error?error.message:"تعذر تحريك التحديد.");
+   }
+   return;
+  }
   const next=appendInkSamples(current.stroke,events.map(event=>capture(event,rect)),layout.aspect);
   current.stroke=next.stroke;setLive(next.stroke);
   if(next.full)setWarning("بلغ المسار الحد الآمن للعينات؛ ارفع القلم وابدأ مسارًا جديدًا.");
@@ -124,7 +167,11 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
   if(gesture.current?.pointerId!==e.pointerId)return;
   append(e);const current=gesture.current!;cancel();
   if(current.kind==="draw")commit([...strokes,current.stroke]);
-  else if(!current.failed)commit(current.preview);
+  else if(current.kind==="move"){
+   if(current.source!==strokes)return;
+   if(current.moved)commit(current.preview);
+   else if(current.toggleOff)toggleSelection(current.toggleOff);
+  }else if(!current.failed)commit(current.preview);
  };
  const blocked=disabled||drawing;
  return <section aria-label="رسم الصفحة المحلية" className="space-y-2">
@@ -134,12 +181,16 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
    <button type="button" className={control} aria-pressed={tool==="eraser"} disabled={blocked} onClick={()=>setTool("eraser")}>ممحاة محلية</button>
    <button type="button" className={control} aria-pressed={tool==="select"} disabled={blocked} onClick={()=>{setTool("select");setWarning("");}}>تحديد محلي</button>
    {tool==="select"?<>
-    <label>المسار المحدد<select className={control} aria-label="اختيار المسار المحلي" value={selected?.id??""} disabled={blocked} onChange={e=>{setSelectedId(e.target.value);setWarning("");}}><option value="">لا يوجد تحديد</option>{strokes.map((stroke,i)=><option key={stroke.id} value={stroke.id}>مسار {i+1}</option>)}</select></label>
+    <label className="flex items-center gap-2 min-h-11"><input type="checkbox" checked={multiple} disabled={blocked} onChange={e=>{setMultiple(e.target.checked);if(!e.target.checked)setSelection(selected?new Set([selected.id]):new Set());}}/>تحديد متعدد</label>
+    {multiple?<div className="w-full space-y-2">
+      <div className="flex flex-wrap items-center gap-2"><button type="button" className={control} disabled={blocked||!strokes.length} onClick={()=>setSelection(new Set(strokes.map(stroke=>stroke.id)))}>تحديد الكل محليًا</button><button type="button" className={control} disabled={blocked||!selectedIds.size} onClick={()=>setSelection(new Set())}>إلغاء التحديد المحلي</button><span role="status">المحدد: {selectedIds.size}</span></div>
+      <div className="flex max-h-32 flex-wrap gap-2 overflow-auto" aria-label="المسارات المحلية المحددة">{strokes.map((stroke,i)=><label key={stroke.id} className="flex min-h-11 items-center gap-1 rounded-lg border border-border px-2"><input type="checkbox" checked={selectedIds.has(stroke.id)} disabled={blocked} onChange={()=>toggleSelection(stroke.id)}/>مسار {i+1}</label>)}</div>
+    </div>:<label>المسار المحدد<select className={control} aria-label="اختيار المسار المحلي" value={selected?.id??""} disabled={blocked} onChange={e=>{setSelection(e.target.value?new Set([e.target.value]):new Set());setWarning("");}}><option value="">لا يوجد تحديد</option>{strokes.map((stroke,i)=><option key={stroke.id} value={stroke.id}>مسار {i+1}</option>)}</select></label>}
     <div className="flex flex-wrap gap-1" aria-label="تحويل المسار المحلي">
      {([{label:"تحريك لليمين",x:20,y:0},{label:"تحريك لليسار",x:-20,y:0},{label:"تحريك لأعلى",x:0,y:-20/layout.aspect},{label:"تحريك لأسفل",x:0,y:20/layout.aspect}]).map(item=><button key={item.label} type="button" className={control} disabled={blocked||!selected} onClick={()=>editSelection("move",item.x,item.y)}>{item.label}</button>)}
      {([{label:"تكبير المسار",scale:1.25,rotation:0},{label:"تصغير المسار",scale:.8,rotation:0},{label:"تدوير يمينًا",scale:1,rotation:15},{label:"تدوير يسارًا",scale:1,rotation:-15}]).map(item=><button key={item.label} type="button" className={control} disabled={blocked||!selected} onClick={()=>editSelection("transform",item.scale,item.rotation)}>{item.label}</button>)}
     </div>
-    <p className="w-full text-xs text-muted-foreground">اضغط على الحبر أو اختر رقم المسار. يتغير شكل المسار دون تغيير عينات القلم الأصلية أو سُمك الخط.</p>
+    <p className="w-full text-xs text-muted-foreground">اضغط على الحبر أو اختر رقم المسار، ثم اسحب لتحريك التحديد كله. في التحديد المتعدد، اضغط مرة أخرى دون سحب لإلغاء تحديد المسار. تبقى عينات القلم الأصلية والسُمك محفوظة.</p>
    </>:tool==="eraser"?<>
     <label>نوع الممحاة<select aria-label="نوع الممحاة المحلية" className={control} value={eraser} disabled={blocked} onChange={e=>setEraser(e.target.value as "segment"|"stroke")}><option value="segment">مسح جزء</option><option value="stroke">مسح المسار كاملًا</option></select></label>
     <label>حجم الممحاة {eraserWidth}<input className="block" aria-label="حجم الممحاة المحلية" type="range" min={6} max={60} value={eraserWidth} disabled={blocked} onChange={e=>setEraserWidth(Number(e.target.value))}/></label>
