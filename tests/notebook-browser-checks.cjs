@@ -332,15 +332,25 @@ async function checkInkEditing(page, artifacts, source) {
   // Path-length positions can lie on the outline edge and miss hit testing
   // under another Chromium rasterizer. Aim through the center of a retained
   // fragment and verify the intended source was selected before splitting.
-  await path(source.id).evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const sourceBounds = await path(source.id).boundingBox();
+  await path(source.id).evaluate((el) => el.scrollIntoView({ block: "center", inline: "center" }));
+  // The viewport has just changed from mobile to tablet. Wait for the paper
+  // scale and scroll position to settle before mapping SVG coordinates.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   let picked = false;
-  for (const fraction of [.18, .82, .3, .7]) {
-    await page.mouse.click(sourceBounds.x + sourceBounds.width * fraction, sourceBounds.y + sourceBounds.height / 2);
+  for (const fraction of [.18, .82, .3, .7, .1, .9]) {
+    const point = await path(source.id).evaluate((el, fraction) => {
+      const b = el.getBBox(), matrix = el.getScreenCTM(), canvas = el.ownerSVGElement;
+      const local = new DOMPoint(b.x + b.width * fraction, b.y + b.height / 2);
+      if (!matrix || !canvas || !el.isPointInFill(local)) return null;
+      const p = local.matrixTransform(matrix), hit = document.elementFromPoint(p.x,p.y);
+      return hit && (hit === canvas || canvas.contains(hit)) ? {x:p.x,y:p.y} : null;
+    },fraction);
+    if(!point)continue;
+    await page.mouse.click(point.x, point.y);
     picked = await path(source.id).evaluate((el) => el.style.filter.includes("drop-shadow"));
     if (picked) break;
   }
-  assert.ok(picked, "the cut stroke is selected through its visible centerline");
+  assert.ok(picked, "the cut stroke is selected through its visible, unobstructed centerline");
   const before = await paths.evaluateAll((els) => els.map((el) => ({ id: el.dataset.strokeId, d: el.getAttribute("d") })));
   await page.getByRole("button", { name: "فصل الأجزاء الممسوحة", exact: true }).click();
   assert.equal(await paths.count(), before.length + 1);
