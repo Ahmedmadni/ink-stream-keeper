@@ -236,8 +236,10 @@ export async function protectLegacyDrafts(accountId: string, password: string, s
     accountId, createdAt, count: captured.length, encrypted, version: 1,
   } satisfies Archive); });
   const saved = await getArchive(accountId);
-  if (!saved || saved.encrypted !== encrypted ||
-      (await decryptDraftBundle(saved.encrypted, password, accountId)).records.length !== captured.length)
+  if (!saved || saved.encrypted !== encrypted)
+    throw new Error("تعذر التحقق من النسخة المشفرة؛ لم تُحذف المسودات القديمة.");
+  const verified=await decryptDraftBundle(saved.encrypted,password,accountId);
+  if(verified.records.length!==captured.length||verified.records.some((entry,i)=>entry.key!==captured[i].key||entry.raw!==captured[i].raw))
     throw new Error("تعذر التحقق من النسخة المشفرة؛ لم تُحذف المسودات القديمة.");
   // A newer tab may have modified a draft during the encryption: never purge
   // records unless the *entire* captured set is still byte-for-byte identical.
@@ -266,7 +268,13 @@ export async function restoreLegacyDrafts(accountId: string, password: string, s
     if (current !== null && current !== entry.raw)
       throw new Error("توجد مسودة أحدث بالمفتاح نفسه؛ لم نستبدل أي بيانات.");
   }
-  for (const entry of bundle.records) storage.setItem(entry.key, entry.raw);
+  for (const entry of bundle.records) {
+    const current=storage.getItem(entry.key);
+    if(current===entry.raw)continue;
+    if(current!==null)throw new Error("تغيرت مسودة أثناء الاستعادة؛ النسخة المشفرة باقية.");
+    storage.setItem(entry.key,entry.raw);
+    if(storage.getItem(entry.key)!==entry.raw)throw new Error("تعذر التحقق من المسودة المستعادة؛ النسخة المشفرة باقية.");
+  }
   if (bundle.records.some((entry) => storage.getItem(entry.key) !== entry.raw))
     throw new Error("تعذر التحقق من استعادة جميع المسودات. النسخة المشفرة باقية.");
   // Only delete the exact encrypted revision that we successfully restored.

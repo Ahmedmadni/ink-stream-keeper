@@ -1,0 +1,3 @@
+# Draft readback integrity
+
+Verify byte-for-byte localStorage readback before retiring the prior immutable revision. Cleanup is guarded by exact original raw bytes, not just revision identity. Invalid records/key mismatches fail closed rather than being silently ignored. Encrypted rescue now checks every decrypted key and raw value against the captured snapshot before removing legacy drafts; restore skips identical entries and checks each new write. Existing format and account scope unchanged. LocalStorage does not offer atomic cross-tab compare-and-swap; the checks reduce risk without claiming transactional behavior. Three unit regressions; CI pending.

@@ -286,3 +286,32 @@ describe("autosave avoids duplicate editor work without weakening recovery",()=>
     expect(counted.store.read()?.base).toEqual(base);controller.stop();
   });
 });
+
+describe("draft readback integrity",()=>{
+  test("a silently failed write retains the previous verified revision",()=>{
+    const storage=new MemoryStorage(),store=createNoteDraftStore(storage,"a","n","tab");
+    store.write({base,draft:{...base,content:"verified"}});
+    const key=storage.key(0),raw=storage.getItem(key!);
+    storage.setItem=()=>{};
+    expect(()=>store.write({base,draft:{...base,content:"unverified"}})).toThrow("readback");
+    expect(storage.getItem(key!)).toBe(raw);
+    expect(store.read()?.draft.content).toBe("verified");
+  });
+  test("changed same-key recovered bytes are never deleted on acknowledgement",()=>{
+    const storage=new MemoryStorage(),first=createNoteDraftStore(storage,"a","n","one");
+    first.write({base,draft:{...base,content:"recovered"}});
+    const next=createNoteDraftStore(storage,"a","n","two");next.read();
+    const key=storage.key(0)!;const record=JSON.parse(storage.getItem(key)!);
+    record.draft.content="modified same key";storage.setItem(key,JSON.stringify(record));
+    const saved={...base,content:"explicit save"};next.write({base,draft:saved});next.clearSaved(saved);
+    expect(JSON.parse(storage.getItem(key)!).draft.content).toBe("modified same key");
+  });
+  test("mismatched revision key fails closed without removing data",()=>{
+    const storage=new MemoryStorage(),store=createNoteDraftStore(storage,"a","n","one");
+    store.write({base,draft:{...base,content:"original"}});
+    const key=storage.key(0)!,raw=storage.getItem(key)!;
+    storage.setItem(key+"-wrong",raw);
+    expect(()=>createNoteDraftStore(storage,"a","n","two").read()).toThrow("Invalid local draft revision");
+    expect(storage.getItem(key)).toBe(raw);expect(storage.getItem(key+"-wrong")).toBe(raw);
+  });
+});
