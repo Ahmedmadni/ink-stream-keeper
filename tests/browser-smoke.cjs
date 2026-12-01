@@ -870,6 +870,11 @@ const vaultPinWrites = [];
     assert.equal(remoteFixture.title,"تعديل من جهاز آخر");
     remoteFixture.title=originalTitle;
     await context.setOffline(true);
+    // Saving closes the preview; explicitly reopen the oldest immutable revision.
+    await localEditor.getByLabel("كلمة مرور التعديل المحلي").fill(archivePassword);
+    await localEditor.getByRole("button",{name:/فتح التعديل المحلي 4/}).click();
+    await localEditor.getByRole("heading",{name:"عنوان محلي جديد",exact:true}).waitFor();
+    await revisionReader.getByText("صفحة 1 من 4",{exact:true}).waitFor();
     assert.equal(await revisionReader.locator('[aria-label="ملصق calculator"]').count(),0);
     assert.equal(await revisionReader.locator('[data-stroke-id="'+archivedStroke+'"]').getAttribute("d"),priorArchivedPath);
     await localEditor.getByRole("button",{name:"العودة للأرشيف"}).click();
