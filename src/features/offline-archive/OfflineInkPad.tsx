@@ -3,12 +3,13 @@ import {appendInkSamples,type CaptureSample} from "@/features/notebook/ink-captu
 import {InkMark,SavedInkLayer} from "@/features/notebook/InkMark";
 import {pageLayout,paperStyle} from "@/features/notebook/page-layout";
 import {PaperGuides} from "@/features/notebook/PaperGuides";
+import {PageArtwork} from "@/features/notebook/PageArtwork";
 import {hitStroke,InkHistory,moveInk,type Point} from "@/features/notebook/ink";
 import {eraseInkSegments,visibleInkBounds} from "@/features/notebook/ink-segments";
 import {transformInk} from "@/features/notebook/ink-transform";
 import type {InkStroke,NotebookPage,PageSticker} from "@/features/notebook/model";
 
-type Props={paper:NotebookPage;strokes:InkStroke[];onChange:(strokes:InkStroke[])=>void;disabled:boolean;onDrawing:(drawing:boolean)=>void};
+type Props={paper:NotebookPage;strokes:InkStroke[];onChange:(strokes:InkStroke[])=>void;disabled:boolean;onDrawing:(drawing:boolean)=>void;showArtwork?:boolean};
 type Gesture={pointerId:number;kind:"draw";stroke:InkStroke}|{pointerId:number;kind:"erase";last:Point;preview:InkStroke[];radius:number;mode:"segment"|"stroke";failed:boolean}|{pointerId:number;kind:"move";source:InkStroke[];ids:Set<string>;start:Point;preview:InkStroke[];moved:boolean;toggleOff:string|null;radius:number};
 const control="min-h-11 rounded-lg border border-border bg-background px-3 disabled:opacity-40";
 const EMPTY_STICKERS:PageSticker[]=[];
@@ -20,7 +21,7 @@ function capture(event:PointerEvent,rect:DOMRect):CaptureSample{
 }
 /** New-page drawing only. No network or plaintext persistence. One complete
  * gesture is one bounded history entry; cancelled erasures never commit. */
-export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props){
+export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArtwork=false}:Props){
  const [tool,setTool]=useState<InkStroke["tool"]|"eraser"|"select">("pen"),[color,setColor]=useState("#293648"),[width,setWidth]=useState(4);
  const [eraser,setEraser]=useState<"segment"|"stroke">("segment"),[eraserWidth,setEraserWidth]=useState(20);
  const [live,setLive]=useState<InkStroke|null>(null),[warning,setWarning]=useState("");
@@ -37,6 +38,15 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
  const gesture=useRef<Gesture|null>(null);
  const svg=useRef<SVGSVGElement>(null);
  const layout=pageLayout(paper);
+ const sheet=useRef<HTMLDivElement>(null);
+ const [sheetWidth,setSheetWidth]=useState(0);
+ useEffect(()=>{
+  const element=sheet.current;if(!element)return;
+  const measure=()=>setSheetWidth(element.clientWidth);
+  measure();const observer=typeof ResizeObserver!=="undefined"?new ResizeObserver(measure):null;
+  observer?.observe(element);window.addEventListener("resize",measure);
+  return()=>{observer?.disconnect();window.removeEventListener("resize",measure);};
+ },[]);
  const cancel=()=>{
   const current=gesture.current;gesture.current=null;setLive(null);setPreview(null);setDrawing(false);onDrawing(false);
   if(current&&svg.current?.hasPointerCapture(current.pointerId))svg.current.releasePointerCapture(current.pointerId);
@@ -201,8 +211,10 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing}:Props)
    <button type="button" className={control} disabled={blocked||!history.current.canUndo(paper.id)} onClick={undo}>تراجع محلي</button>
    <button type="button" className={control} disabled={blocked||!history.current.canRedo(paper.id)} onClick={redo}>إعادة محلية</button>
   </div>
-  <div className="relative mx-auto w-full max-w-xl overflow-hidden rounded-xl border border-border" style={{...paperStyle(paper),aspectRatio:layout.width+"/"+layout.height}}>
-   <div className="pointer-events-none absolute inset-0"><PaperGuides page={paper} preview/></div>
+  <div ref={sheet} className="relative mx-auto w-full max-w-xl overflow-hidden rounded-xl border border-border" style={{...paperStyle(paper),aspectRatio:layout.width+"/"+layout.height}}>
+   {showArtwork?<div className="pointer-events-none absolute inset-0 select-none overflow-hidden" aria-label="محتوى الصفحة المحفوظ للمعاينة" inert>
+     {sheetWidth>0&&<div className="absolute left-0 top-0 origin-top-left" style={{transform:"scale("+sheetWidth/layout.width+")"}}><PageArtwork page={{...paper,strokes:[]}} remoteImages={false} allowLinks={false}/></div>}
+   </div>:<div className="pointer-events-none absolute inset-0"><PaperGuides page={paper} preview/></div>}
    <svg ref={svg} role="img" aria-label="مساحة الرسم المحلي" viewBox={"0 0 1000 "+1000*layout.aspect} preserveAspectRatio="none" className="absolute inset-0 size-full touch-none select-none"
     onPointerDown={start} onPointerMove={append} onPointerUp={finish} onPointerCancel={e=>{if(gesture.current?.pointerId===e.pointerId)cancel();}} onLostPointerCapture={e=>{if(gesture.current?.pointerId===e.pointerId)cancel();}}>
     <SavedInkLayer strokes={preview??strokes} aspect={layout.aspect} selected={tool==="select"?selectedIds:undefined}/>{live&&<InkMark stroke={live} aspect={layout.aspect}/>}
