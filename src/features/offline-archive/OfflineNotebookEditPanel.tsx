@@ -43,6 +43,10 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const [pageHtml,setPageHtml]=useState<Record<string,string>>({});
  const [pageStickers,setPageStickers]=useState<Record<string,PageSticker[]>>({});
  const currentStickers=editingPage?(pageStickers[editingPage.id]??editingPage.stickers):[];
+ const updateStickers=(next:PageSticker[])=>{if(!editingPage)return;setPageStickers(previous=>{
+  const updated={...previous};if(JSON.stringify(next)===JSON.stringify(editingPage.stickers))delete updated[editingPage.id];else updated[editingPage.id]=next;
+  return updated;
+ });};
  const [appendText,setAppendText]=useState("");
  const currentHtml=editingPage?(pageHtml[editingPage.id]??editingPage.html):"";
  const plainText=editingPage?plainPageText(currentHtml):null;
@@ -134,13 +138,9 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
      <label className="block">إضافة نص إلى الصفحة الحالية<textarea className={field} rows={3} maxLength={100000} disabled={busy||drawing} value={appendText} onChange={e=>setAppendText(e.target.value)}/></label>
      <div className="flex gap-2"><button type="button" className={button} disabled={busy||drawing||!appendText.trim()||currentHtml.length+textParagraphs(appendText).length>1000000} onClick={()=>{updatePageHtml(currentHtml+textParagraphs(appendText));setAppendText("");}}>إلحاق النص بالصفحة</button><button type="button" className={button} disabled={busy||drawing||!appendText} onClick={()=>setAppendText("")}>إلغاء النص الإضافي</button></div>
      <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageHtml,editingPage.id)||!!appendText.trim()} onClick={()=>{if(window.confirm("استعادة النص الأصلي لهذه الصفحة؟"))updatePageHtml(editingPage.html);}}>استعادة نص الصفحة الأصلي</button>
-     <OfflineStickerControls key={"stickers-"+editingPage.id} page={editingPage} stickers={currentStickers} disabled={busy||drawing} onChange={next=>setPageStickers(previous=>{
-      const updated={...previous};
-      if(JSON.stringify(next)===JSON.stringify(editingPage.stickers))delete updated[editingPage.id];else updated[editingPage.id]=next;
-      return updated;
-     })}/>
+     <OfflineStickerControls key={"stickers-"+editingPage.id} page={editingPage} stickers={currentStickers} disabled={busy||drawing} onChange={updateStickers}/>
      <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageStickers,editingPage.id)} onClick={()=>{if(window.confirm("استعادة ملصقات الصفحة الأصلية؟"))setPageStickers(previous=>{const updated={...previous};delete updated[editingPage.id];return updated;});}}>استعادة ملصقات الصفحة الأصلية</button>
-     <OfflineInkPad key={editingPage.id} showArtwork paper={{...editingPage,html:currentHtml,stickers:currentStickers}} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
+     <OfflineInkPad key={editingPage.id} showArtwork onStickerChange={updateStickers} paper={{...editingPage,html:currentHtml,stickers:currentStickers}} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
       const updated={...previous};
       if(JSON.stringify(next)===JSON.stringify(editingPage.strokes))delete updated[editingPage.id];else updated[editingPage.id]=next;
       return updated;
