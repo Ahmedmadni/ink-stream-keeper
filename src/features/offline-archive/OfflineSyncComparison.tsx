@@ -46,7 +46,7 @@ export function OfflineSyncComparison({edit,disabled,onSaved}:{edit:OfflineNoteb
   return()=>subscription.unsubscribe();
  },[edit.accountId,result,busy]);
  const compare=async()=>{
-  if(disabled||request.current||document.hidden)return;
+  if(disabled||busy||savingResolution||request.current||document.hidden)return;
   clear();const controller=new AbortController();request.current=controller;setBusy(true);
   const current=()=>request.current===controller&&!controller.signal.aborted&&!document.hidden;
   try{
@@ -99,7 +99,7 @@ export function OfflineSyncComparison({edit,disabled,onSaved}:{edit:OfflineNoteb
  return <section aria-label="مقارنة النسخ قبل المزامنة" className="space-y-2 rounded-xl border border-border p-3">
   <h3 className="font-semibold">مقارنة النسخ قبل المزامنة</h3>
   <p className="text-xs text-muted-foreground">اختياري: قراءة النسخة الحالية من حسابك على الخادم دون رفع التعديل المحلي. المقارنة لا تعني السماح بالكتابة أو الدمج.</p>
-  <button type="button" className={control} disabled={disabled||busy} onClick={()=>void compare()}>{busy?"جارٍ قراءة النسخة…":"مقارنة مع نسخة الخادم"}</button>
+  <button type="button" className={control} disabled={disabled||busy||savingResolution} onClick={()=>void compare()}>{busy?"جارٍ قراءة النسخة…":"مقارنة مع نسخة الخادم"}</button>
   {(busy||result||error||savedResolution)&&<button type="button" className={control} disabled={savingResolution} onClick={clear}>إغلاق المقارنة</button>}
   {error&&<p role="alert">{error}</p>}
   {result&&<>
