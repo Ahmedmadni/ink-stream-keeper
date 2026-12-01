@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useBlocker} from "@tanstack/react-router";
-import {createPage,parseNotebook,serializeNotebook,type InkStroke} from "@/features/notebook/model";
+import {createPage,parseNotebook,serializeNotebook,type InkStroke,type PageSticker} from "@/features/notebook/model";
 import {OfflineInkPad} from "./OfflineInkPad";
+import {OfflineStickerControls} from "./OfflineStickerControls";
 import {openOfflineArchive} from "./storage";
 import {saveOfflineNotebookEdit,listOfflineNotebookEdits,openOfflineNotebookEdit,type OfflineEditMetadata} from "./notebook-edit-storage";
 import type {OfflineNotebookEdit} from "./notebook-edit-crypto";
@@ -40,6 +41,8 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const [pageInk,setPageInk]=useState<Record<string,InkStroke[]>>({});
  const editingPage=parsed?.pages.find(page=>page.id===pageId);
  const [pageHtml,setPageHtml]=useState<Record<string,string>>({});
+ const [pageStickers,setPageStickers]=useState<Record<string,PageSticker[]>>({});
+ const currentStickers=editingPage?(pageStickers[editingPage.id]??editingPage.stickers):[];
  const [appendText,setAppendText]=useState("");
  const currentHtml=editingPage?(pageHtml[editingPage.id]??editingPage.html):"";
  const plainText=editingPage?plainPageText(currentHtml):null;
@@ -48,7 +51,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const [rows,setRows]=useState<OfflineEditMetadata[]|null>(null);
  const [revision,setRevision]=useState<OfflineNotebookEdit|null>(null);
  const active=useRef(true),saving=useRef(false);
- const dirty=title!==sourceTitle||text.trim().length>0||strokes.length>0||Object.keys(pageInk).length>0||Object.keys(pageHtml).length>0||appendText.trim().length>0;
+ const dirty=title!==sourceTitle||text.trim().length>0||strokes.length>0||Object.keys(pageInk).length>0||Object.keys(pageHtml).length>0||Object.keys(pageStickers).length>0||appendText.trim().length>0;
  const drawingRef=useRef(drawing);drawingRef.current=drawing;
  const drawingPage=parsed?.pages[parsed.pages.length-1];
  const extraPages=(text.trim()?1:0)+(strokes.length?1:0);
@@ -74,11 +77,11 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    if(source&&(source.accountId!==accountId||source.noteId!==note.id||source.base.title!==original.title||source.base.content!==original.content||source.base.updated_at!==original.updated_at))
     throw Error("تغير أصل التعديل السابق؛ لا يمكن متابعة تحريره بأمان.");
    let content=sourceContent;
-   if(extraPages||Object.keys(pageInk).length||Object.keys(pageHtml).length){
+   if(extraPages||Object.keys(pageInk).length||Object.keys(pageHtml).length||Object.keys(pageStickers).length){
     if(!withinLimit)throw Error("بلغ الدفتر الحد الأقصى للصفحات.");
     const last=parsed.pages[parsed.pages.length-1];
     const make=()=>createPage({paper:last.paper,size:last.size,orientation:last.orientation,tint:last.tint,texture:last.texture,lineSpacing:last.lineSpacing,fontSize:last.fontSize});
-    const pages=parsed.pages.map(page=>Object.hasOwn(pageInk,page.id)||Object.hasOwn(pageHtml,page.id)?{...page,strokes:pageInk[page.id]??page.strokes,html:pageHtml[page.id]??page.html}:page);
+    const pages=parsed.pages.map(page=>Object.hasOwn(pageInk,page.id)||Object.hasOwn(pageHtml,page.id)||Object.hasOwn(pageStickers,page.id)?{...page,strokes:pageInk[page.id]??page.strokes,html:pageHtml[page.id]??page.html,stickers:pageStickers[page.id]??page.stickers}:page);
     if(text.trim()){
      const page=make();
      page.html=text.trim().split(/\r?\n/).map(line=>"<p>"+(escape(line)||"<br>")+"</p>").join("");
@@ -91,7 +94,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    const saved=await saveOfflineNotebookEdit(edit,password);
    if(!active.current||document.hidden)return;
    setRows(previous=>[saved,...(previous??[])]);
-   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setAppendText("");dirtyRef.current=false;
+   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setPageStickers({});setAppendText("");dirtyRef.current=false;
    setMessage("حُفظ تعديل محلي مشفّر مستقل. النسخة الأصلية لم تتغير.");
   }catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"تعذر حفظ التعديل المحلي.");}
   finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
@@ -111,7 +114,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    setError("لا يطابق أصل التعديل النسخة المؤرشفة الحالية. يمكن معاينته فقط.");return;
   }
   if(dirty&&!window.confirm("سيتم تجاهل التغييرات غير المحفوظة. متابعة؟"))return;
-  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setAppendText("");setRevision(null);setPassword("");setError("");setMessage("");
+  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setPageStickers({});setAppendText("");setRevision(null);setPassword("");setError("");setMessage("");
  };
  const close=()=>{if(!busy&&!drawing&&(!dirty||window.confirm("إغلاق المحرر دون حفظ التغييرات الحالية؟")))onClose();};
  return <section aria-label="التحرير المحلي المشفر" className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm">
@@ -123,15 +126,21 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    <label className="block">عنوان التعديل المحلي<input className={field} maxLength={2000} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
    <label className="block">نص صفحة إضافية<textarea className={field} rows={6} maxLength={100000} disabled={busy||parsed.pages.length>=36} value={text} onChange={e=>setText(e.target.value)}/></label>
    <div className="space-y-2 rounded-xl border border-border p-3">
-    <label className="block">تحرير حبر صفحة موجودة<select className={field} value={pageId} disabled={busy||drawing||draw||!!appendText.trim()} onChange={e=>{setPageId(e.target.value);setAppendText("");}}><option value="">اختر صفحة</option>{parsed.pages.map((page,i)=><option key={page.id} value={page.id}>صفحة {i+1}{(Object.hasOwn(pageInk,page.id)||Object.hasOwn(pageHtml,page.id))?" · معدلة":""}</option>)}</select></label>
+    <label className="block">تحرير حبر صفحة موجودة<select className={field} value={pageId} disabled={busy||drawing||draw||!!appendText.trim()} onChange={e=>{setPageId(e.target.value);setAppendText("");}}><option value="">اختر صفحة</option>{parsed.pages.map((page,i)=><option key={page.id} value={page.id}>صفحة {i+1}{(Object.hasOwn(pageInk,page.id)||Object.hasOwn(pageHtml,page.id)||Object.hasOwn(pageStickers,page.id))?" · معدلة":""}</option>)}</select></label>
     {Object.keys(pageInk).length>0&&<p role="status">صفحات الحبر المعدلة: {Object.keys(pageInk).length}</p>}
     {editingPage&&<>
-     <p className="text-xs text-muted-foreground">يمكن تعديل النص البسيط أو إلحاق نص بالتنسيق الحالي. الملصقات للمعاينة فقط والصور الخارجية محجوبة. سجل التراجع خاص بجلسة الصفحة الحالية.</p>
+     <p className="text-xs text-muted-foreground">يمكن تعديل النص البسيط أو إلحاق نص بالتنسيق الحالي. يمكن تحرير الملصقات والصور الخارجية محجوبة. سجل التراجع خاص بجلسة الصفحة الحالية.</p>
      {plainText!==null&&plainText.length<=100000?<label className="block">نص الصفحة الحالية<textarea className={field} rows={5} maxLength={100000} value={plainText} disabled={busy||drawing} onChange={e=>updatePageHtml(e.target.value===plainPageText(editingPage.html)?editingPage.html:textParagraphs(e.target.value))}/></label>:<p className="text-xs text-muted-foreground">تحتوي الصفحة على تنسيق متقدم أو محتوى طويل؛ لا يمكن استبداله بالنص البسيط.</p>}
      <label className="block">إضافة نص إلى الصفحة الحالية<textarea className={field} rows={3} maxLength={100000} disabled={busy||drawing} value={appendText} onChange={e=>setAppendText(e.target.value)}/></label>
      <div className="flex gap-2"><button type="button" className={button} disabled={busy||drawing||!appendText.trim()||currentHtml.length+textParagraphs(appendText).length>1000000} onClick={()=>{updatePageHtml(currentHtml+textParagraphs(appendText));setAppendText("");}}>إلحاق النص بالصفحة</button><button type="button" className={button} disabled={busy||drawing||!appendText} onClick={()=>setAppendText("")}>إلغاء النص الإضافي</button></div>
      <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageHtml,editingPage.id)||!!appendText.trim()} onClick={()=>{if(window.confirm("استعادة النص الأصلي لهذه الصفحة؟"))updatePageHtml(editingPage.html);}}>استعادة نص الصفحة الأصلي</button>
-     <OfflineInkPad key={editingPage.id} showArtwork paper={{...editingPage,html:currentHtml}} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
+     <OfflineStickerControls key={editingPage.id} page={editingPage} stickers={currentStickers} disabled={busy||drawing} onChange={next=>setPageStickers(previous=>{
+      const updated={...previous};
+      if(JSON.stringify(next)===JSON.stringify(editingPage.stickers))delete updated[editingPage.id];else updated[editingPage.id]=next;
+      return updated;
+     })}/>
+     <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageStickers,editingPage.id)} onClick={()=>{if(window.confirm("استعادة ملصقات الصفحة الأصلية؟"))setPageStickers(previous=>{const updated={...previous};delete updated[editingPage.id];return updated;});}}>استعادة ملصقات الصفحة الأصلية</button>
+     <OfflineInkPad key={editingPage.id} showArtwork paper={{...editingPage,html:currentHtml,stickers:currentStickers}} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
       const updated={...previous};
       if(JSON.stringify(next)===JSON.stringify(editingPage.strokes))delete updated[editingPage.id];else updated[editingPage.id]=next;
       return updated;
