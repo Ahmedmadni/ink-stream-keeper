@@ -416,3 +416,42 @@ describe("remote revision reconciliation after an in-flight save",()=>{
    expect(store.read()?.draft.content).toBe("mine");
  });
 });
+
+describe("offline-aware note autosave",()=>{
+  test("offline edits persist immediately and reconnect sends only the latest draft",async()=>{
+    const {controller,calls,store}=setup();
+    await controller.setOnline(false);
+    controller.edit({content:"offline one"});controller.edit({content:"offline two"});
+    await controller.flush();await controller.checkpoint();
+    expect(calls).toHaveLength(0);expect(controller.getSnapshot().online).toBe(false);
+    expect(store.read()?.draft.content).toBe("offline two");
+    const pending=controller.setOnline(true);
+    expect(calls).toHaveLength(1);expect(calls[0].draft.content).toBe("offline two");
+    calls[0].response.resolve(version("offline two",1));await pending;
+    expect(controller.getSnapshot().state).toBe("saved");controller.stop();
+  });
+  test("offline during CAS accepts acknowledgement but defers the newer edit",async()=>{
+    const {controller,calls,store}=setup();
+    controller.edit({content:"first"});const pending=controller.flush();
+    const offline=controller.setOnline(false);controller.edit({content:"later"});
+    calls[0].response.resolve(version("first",1));await pending;await offline;
+    expect(calls).toHaveLength(1);expect(controller.getSnapshot().state).toBe("dirty");
+    expect(store.read()?.draft.content).toBe("later");expect(store.read()?.base.content).toBe("first");
+    const retry=controller.setOnline(true);expect(calls[1].expected.content).toBe("first");
+    calls[1].response.resolve(version("later",2));await retry;controller.stop();
+  });
+  test("initial offline recovery does not upload before connectivity resumes",async()=>{
+    const {controller,storage}=setup();controller.edit({content:"recovered offline"});controller.stop();
+    let saves=0;const restored=new NoteAutosave(base,createNoteDraftStore(storage,"user-a","note-a","next"),async()=>{saves++;return version("recovered offline",1);},1);
+    await restored.setOnline(false);restored.start();await restored.flush();
+    expect(saves).toBe(0);expect(restored.getSnapshot().draft.content).toBe("recovered offline");
+    await restored.setOnline(true);expect(saves).toBe(1);restored.stop();
+  });
+  test("reconnecting never uploads an unresolved conflict",async()=>{
+    const {controller,calls,store}=setup();controller.edit({content:"mine"});const pending=controller.flush();
+    calls[0].response.reject(new NoteConflict(version("remote",1)));await pending;
+    await controller.setOnline(false);await controller.setOnline(true);
+    expect(calls).toHaveLength(1);expect(controller.getSnapshot().state).toBe("conflict");
+    expect(store.read()?.draft.content).toBe("mine");controller.stop();
+  });
+});

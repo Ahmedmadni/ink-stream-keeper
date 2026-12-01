@@ -12,6 +12,7 @@ export type NoteSaveSnapshot = {
   draft: NoteText;
   state: SaveState;
   localError: boolean;
+  online: boolean;
   recovered: boolean;
   recoveryReadError: boolean;
   canRetryRecovery: boolean;
@@ -55,6 +56,7 @@ export class NoteAutosave {
       draft: recovered ? { ...local!.draft } : { title: initial.title, content: initial.content },
       state: conflict ? "conflict" : recovered ? "dirty" : "clean",
       localError: false,
+      online: true,
       recoveryReadError: localError,
       canRetryRecovery: localError,
       recovered,
@@ -131,7 +133,7 @@ export class NoteAutosave {
   }
   private schedule() {
     clearTimeout(this.timer);
-    if (this.active && this.snapshot.state !== "conflict")
+    if (this.active && this.snapshot.online && this.snapshot.state !== "conflict")
       this.timer = setTimeout(() => {
         void this.flush();
       }, this.delay);
@@ -152,6 +154,13 @@ export class NoteAutosave {
     this.update({ draft, localError, canRetryRecovery:false, state: this.snapshot.state === "conflict" ? "conflict" : "dirty" });
     this.schedule();
   }
+  /** Browser connectivity is a hint, not proof that the server is reachable.
+   * Never cancel an in-flight CAS write whose response may still arrive. */
+  setOnline = (online:boolean): Promise<void> => {
+    if(!online)clearTimeout(this.timer);
+    this.update({online});
+    return this.checkpoint();
+  };
   /** Lifecycle checkpoint: local recovery remains synchronous, while the
    * existing serialized CAS pipeline makes a best-effort remote attempt.
    * Clean/unread drafts and unresolved conflicts must not trigger cleanup. */
@@ -164,7 +173,8 @@ export class NoteAutosave {
   flush = (): Promise<void> => {
     clearTimeout(this.timer);
     if (this.running) return this.running;
-    if (!this.active || this.snapshot.state === "conflict") return Promise.resolve();
+    if (!this.active || !this.snapshot.online || this.snapshot.state === "conflict" ||
+        (this.snapshot.state==="clean"&&this.snapshot.recoveryReadError)) return Promise.resolve();
     this.running = this.drain().finally(() => {
       this.running = null;
       const deferred=this.deferredRemote;
@@ -174,7 +184,7 @@ export class NoteAutosave {
     return this.running;
   };
   private async drain() {
-    while (this.active && this.snapshot.state !== "conflict") {
+    while (this.active && this.snapshot.online && this.snapshot.state !== "conflict") {
       if (sameText(this.snapshot.draft, this.base)) {
         this.clearSaved(this.base);
         this.update({ state: "saved", recovered: false });
@@ -194,6 +204,7 @@ export class NoteAutosave {
           return;
         }
         this.persist(); // Rebase the newer pending draft on this acknowledgement.
+        if(!this.snapshot.online)this.update({state:"dirty"});
       } catch (error) {
         if (!this.active) return;
         if (error instanceof NoteConflict) this.update({ state: "conflict", remote: error.remote });

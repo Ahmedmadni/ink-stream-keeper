@@ -207,6 +207,15 @@ function NoteEditor({ note }: { note: Note }) {
       </header>
 
       <div className="px-3 pt-1 sm:px-5">
+        {!snapshot.online && (
+          <p role="status" className="mb-3 rounded-xl bg-warning/10 p-3 text-xs">
+            {snapshot.localError
+              ? "لا يوجد اتصال، وتعذر حفظ المسودة على الجهاز. لا تغلق المذكرة قبل تأمين تغييراتك."
+              : snapshot.state==="conflict"
+                ? "لا يوجد اتصال. احتفظ بالمسودة حتى تتمكن من مراجعة تعارض النسخ."
+                : "لا يوجد اتصال. تستمر الكتابة في المذكرة المفتوحة، وتُستأنف مزامنة التعديلات عند عودة الاتصال."}
+          </p>
+        )}
         {snapshot.recoveryReadError && (
           <div role="alert" className="mb-4 rounded-xl bg-warning/10 p-3 text-sm">
             <p>تعذر قراءة المسودات المحلية عند فتح المذكرة. قد توجد تعديلات سابقة لم تُستعد؛ النسخة المعروضة لا تثبت عدم وجودها.</p>
