@@ -14,14 +14,17 @@ const button="min-h-11 rounded-xl bg-secondary px-3 font-medium disabled:opacity
 
 /** Explicit local revision save. No remote resources, ordinary draft store or server mutation. */
 export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineNote;accountId:string;onClose:()=>void}){
- const parsed=useMemo(()=>{try{return parseNotebook(note.content);}catch{return null;}},[note.content]);
+ const [source,setSource]=useState<OfflineNotebookEdit|null>(null);
+ const sourceContent=source?.draft.content??note.content;
+ const sourceTitle=source?.draft.title??note.title;
+ const parsed=useMemo(()=>{try{return parseNotebook(sourceContent);}catch{return null;}},[sourceContent]);
  const [title,setTitle]=useState(note.title),[text,setText]=useState(""),[password,setPassword]=useState("");
  const [strokes,setStrokes]=useState<InkStroke[]>([]),[draw,setDraw]=useState(false),[drawing,setDrawing]=useState(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
  const [rows,setRows]=useState<OfflineEditMetadata[]|null>(null);
  const [revision,setRevision]=useState<OfflineNotebookEdit|null>(null);
  const active=useRef(true),saving=useRef(false);
- const dirty=title!==note.title||text.trim().length>0||strokes.length>0;
+ const dirty=title!==sourceTitle||text.trim().length>0||strokes.length>0;
  const drawingRef=useRef(drawing);drawingRef.current=drawing;
  const drawingPage=parsed?.pages[parsed.pages.length-1];
  const extraPages=(text.trim()?1:0)+(strokes.length?1:0);
@@ -44,7 +47,9 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    if(!original||original.user_id!==accountId||original.updated_at!==note.updated_at||original.content!==note.content||original.title!==note.title)
     throw Error("تغيرت النسخة الأصلية المحلية. افتح الأرشيف مجددًا قبل إنشاء تعديل جديد.");
    if(!active.current||document.hidden)return;
-   let content=note.content;
+   if(source&&(source.accountId!==accountId||source.noteId!==note.id||source.base.title!==original.title||source.base.content!==original.content||source.base.updated_at!==original.updated_at))
+    throw Error("تغير أصل التعديل السابق؛ لا يمكن متابعة تحريره بأمان.");
+   let content=sourceContent;
    if(extraPages){
     if(!withinLimit)throw Error("بلغ الدفتر الحد الأقصى للصفحات.");
     const last=parsed.pages[parsed.pages.length-1];
@@ -62,7 +67,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    const saved=await saveOfflineNotebookEdit(edit,password);
    if(!active.current||document.hidden)return;
    setRows(previous=>[saved,...(previous??[])]);
-   setTitle(note.title);setText("");setStrokes([]);setDraw(false);dirtyRef.current=false;
+   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);dirtyRef.current=false;
    setMessage("حُفظ تعديل محلي مشفّر مستقل. النسخة الأصلية لم تتغير.");
   }catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"تعذر حفظ التعديل المحلي.");}
   finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
@@ -76,12 +81,21 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   }catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"تعذر فتح التعديل.");}
   finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
  };
+ const switchSource=(edit:OfflineNotebookEdit|null)=>{
+  if(busy||saving.current||drawing)return;
+  if(edit&&(edit.accountId!==accountId||edit.noteId!==note.id||edit.base.title!==note.title||edit.base.content!==note.content||edit.base.updated_at!==note.updated_at)){
+   setError("لا يطابق أصل التعديل النسخة المؤرشفة الحالية. يمكن معاينته فقط.");return;
+  }
+  if(dirty&&!window.confirm("سيتم تجاهل التغييرات غير المحفوظة. متابعة؟"))return;
+  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setRevision(null);setPassword("");setError("");setMessage("");
+ };
  const close=()=>{if(!busy&&!drawing&&(!dirty||window.confirm("إغلاق المحرر دون حفظ التغييرات الحالية؟")))onClose();};
  return <section aria-label="التحرير المحلي المشفر" className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm">
   <div className="flex items-center justify-between gap-2"><h2 className="font-bold">تعديل محلي مستقل</h2><button type="button" className={button} onClick={close} disabled={busy}>العودة للأرشيف</button></div>
-  <p className="text-muted-foreground">غيّر العنوان أو أضف صفحات نصية ورسمًا بالقلم. تبقى الصفحات الأصلية ورسوماتها محفوظة، ولا تُرفع التعديلات للخادم.</p>
+  <p className="text-muted-foreground">غيّر العنوان أو أضف صفحات نصية ورسمًا بالقلم. يمكنك متابعة نسخة محفوظة وإنشاء نسخة مشفرة مستقلة دون تغيير الأصل أو رفع البيانات للخادم.</p>
   <p className="rounded-lg bg-warning/10 p-3">احفظ التعديل صراحة قبل قفل الأرشيف أو مغادرة التطبيق؛ التعديلات غير المحفوظة تضيع عند القفل التلقائي.</p>
   {!parsed?<p role="alert">تعذر قراءة الدفتر؛ لم يتم تغيير الأصل.</p>:<>
+   {source&&<div className="space-y-2 rounded-xl border border-border p-3"><p role="status">تحرير نسخة محلية محفوظة: {source.draft.title||"بدون عنوان"}</p><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(null)}>البدء من الأصل المؤرشف</button></div>}
    <label className="block">عنوان التعديل المحلي<input className={field} maxLength={2000} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
    <label className="block">نص صفحة إضافية<textarea className={field} rows={6} maxLength={100000} disabled={busy||parsed.pages.length>=36} value={text} onChange={e=>setText(e.target.value)}/></label>
    {parsed.pages.length>=36&&<p>بلغ الدفتر 36 صفحة؛ يمكن تغيير العنوان فقط.</p>}
@@ -95,8 +109,8 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   </>}
   {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="text-destructive">{error}</p>}
   <h3 className="font-semibold">التعديلات المحلية المحفوظة ({rows?.length??"…"})</h3>
-  <p className="text-xs text-muted-foreground">كل حفظ نسخة مستقلة تبدأ من الأصل. لفتح نسخة سابقة أدخل كلمة مرورها ثم اخترها. لا توجد مزامنة أو حذف تلقائي.</p>
+  <p className="text-xs text-muted-foreground">كل حفظ ينشئ نسخة مستقلة. افتح نسخة سابقة بكلمة مرورها ثم اختر متابعة تحريرها. تبقى النسخ السابقة والأصل محفوظة. لا توجد مزامنة أو حذف تلقائي.</p>
   {rows?.map((row,i)=><button key={row.editId} type="button" className={button+" w-full text-start"} disabled={busy||drawing||!password} onClick={()=>void read(row)}>فتح التعديل المحلي {i+1} · {new Date(row.createdAt).toLocaleString("ar-SA")}</button>)}
-  {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><button type="button" className={button} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
+  {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(revision)}>متابعة تحرير هذه النسخة</button><button type="button" className={button} disabled={busy||drawing} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
  </section>;
 }
