@@ -105,8 +105,8 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
     <label className="block">تحرير حبر صفحة موجودة<select className={field} value={pageId} disabled={busy||drawing||draw} onChange={e=>setPageId(e.target.value)}><option value="">اختر صفحة</option>{parsed.pages.map((page,i)=><option key={page.id} value={page.id}>صفحة {i+1}{Object.hasOwn(pageInk,page.id)?" · معدلة":""}</option>)}</select></label>
     {Object.keys(pageInk).length>0&&<p role="status">صفحات الحبر المعدلة: {Object.keys(pageInk).length}</p>}
     {editingPage&&<>
-     <p className="text-xs text-muted-foreground">تحرير طبقة الحبر فقط؛ النصوص والملصقات غير معروضة في مساحة الرسم وتبقى محفوظة دون تغيير. سجل التراجع خاص بجلسة الصفحة الحالية.</p>
-     <OfflineInkPad key={editingPage.id} paper={editingPage} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
+     <p className="text-xs text-muted-foreground">تظهر النصوص والملصقات كمرجع للكتابة دون تعديلها. الصور الخارجية محجوبة. سجل التراجع خاص بجلسة الصفحة الحالية.</p>
+     <OfflineInkPad key={editingPage.id} showArtwork paper={editingPage} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
       const updated={...previous};
       if(JSON.stringify(next)===JSON.stringify(editingPage.strokes))delete updated[editingPage.id];else updated[editingPage.id]=next;
       return updated;
