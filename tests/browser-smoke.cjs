@@ -313,6 +313,10 @@ const vaultPinWrites = [];
               updated_at: new Date(Date.parse(notes[0].updated_at) + 1000).toISOString(),
             });
             result = { title: notes[0].title, content: notes[0].content, updated_at: notes[0].updated_at };
+          } else if(u.searchParams.get("select")==="id,user_id,title,content,updated_at"&&u.searchParams.has("id")){
+            assert.equal(req.method(),"GET");
+            assert.equal(u.searchParams.get("user_id"),"eq."+user.id);
+            result=notes.filter(n=>"eq."+n.id===u.searchParams.get("id")&&"eq."+n.user_id===u.searchParams.get("user_id")).map(({id,user_id,title,content,updated_at})=>({id,user_id,title,content,updated_at}));
           } else result = u.searchParams.has("id") ? notes[0] : notes;
         }
         if (table === "attachments" && linkedReady) result=attachmentRows;
@@ -732,6 +736,23 @@ const vaultPinWrites = [];
     await localEditor.getByRole("button",{name:/فتح التعديل المحلي 2/}).click();
     await localEditor.getByRole("heading",{name:"عنوان محلي جديد",exact:true}).waitFor();
     await revisionReader.getByText("صفحة 1 من 4",{exact:true}).waitFor();
+    const comparison=localEditor.getByRole("region",{name:"مقارنة النسخ قبل المزامنة"});
+    await context.setOffline(false);
+    await comparison.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
+    await comparison.getByText("النسخة البعيدة تطابق الأصل؛ يمكن التخطيط للمزامنة لاحقًا.",{exact:true}).waitFor({timeout:20000});
+    await comparison.getByRole("button",{name:"التعديل المحلي",exact:true}).click();
+    await comparison.getByRole("heading",{name:"عنوان محلي جديد",exact:true}).waitFor();
+    const remoteFixture=notes.find(n=>n.id===archivedNote.id),originalTitle=remoteFixture.title;
+    remoteFixture.title="تعديل من جهاز آخر";
+    await comparison.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
+    await comparison.getByText("توجد تغييرات على الخادم؛ لم ندمج أو نستبدل أي نسخة.",{exact:true}).waitFor({timeout:20000});
+    await comparison.getByRole("heading",{name:"تعديل من جهاز آخر",exact:true}).waitFor();
+    assert.equal(remoteFixture.content,archivedNote.content);
+    assert.equal(remoteFixture.title,"تعديل من جهاز آخر");
+    remoteFixture.title=originalTitle;
+    await comparison.getByRole("button",{name:"إغلاق المقارنة",exact:true}).click();
+    assert.equal(await comparison.getByRole("region",{name:"قراءة الدفتر دون اتصال"}).count(),0);
+    await context.setOffline(true);
     await localEditor.getByRole("button",{name:"العودة للأرشيف"}).click();
     await visual.locator('[data-stroke-id="'+archivedStroke+'"]').waitFor();
     assert.equal(await visual.getByText("صفحة 1 من 2",{exact:true}).count(),1);
