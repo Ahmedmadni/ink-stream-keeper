@@ -32,6 +32,7 @@ export class NoteAutosave {
   private listeners = new Set<() => void>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | null = null;
+  private deferredRemote: NoteVersion | null = null;
   private active = false;
   constructor(
     initial: NoteVersion,
@@ -103,6 +104,7 @@ export class NoteAutosave {
   }
   stop() {
     this.active = false;
+    this.deferredRemote = null;
     clearTimeout(this.timer);
   }
   discardLocal() {
@@ -165,6 +167,9 @@ export class NoteAutosave {
     if (!this.active || this.snapshot.state === "conflict") return Promise.resolve();
     this.running = this.drain().finally(() => {
       this.running = null;
+      const deferred=this.deferredRemote;
+      this.deferredRemote=null;
+      if(this.active&&deferred)this.receiveRemote(deferred);
     });
     return this.running;
   };
@@ -198,13 +203,20 @@ export class NoteAutosave {
     }
   }
   receiveRemote(remote: NoteVersion) {
-    if (
-      this.running ||
-      remote.updated_at === this.base.updated_at ||
-      Date.parse(remote.updated_at) < Date.parse(this.base.updated_at)
-    )
+    const time=Date.parse(remote.updated_at);
+    const baseline=Date.parse(this.base.updated_at);
+    if(!Number.isFinite(time)||!Number.isFinite(baseline)||time<baseline||
+       remote.updated_at===this.base.updated_at)return;
+    if(this.running){
+      const previous=this.deferredRemote;
+      if(!previous||time>Date.parse(previous.updated_at)||
+        (time===Date.parse(previous.updated_at)&&remote.updated_at!==previous.updated_at))
+        this.deferredRemote={...remote};
       return;
+    }
     if (this.snapshot.state === "conflict") {
+      const previous=this.snapshot.remote;
+      if(previous&&(time<Date.parse(previous.updated_at)||remote.updated_at===previous.updated_at))return;
       this.update({ remote });
       return;
     }
@@ -215,7 +227,7 @@ export class NoteAutosave {
         state: "clean",
         recovered: false,
       });
-      this.clearSaved(remote);
+      if(!this.snapshot.recoveryReadError)this.clearSaved(remote);
     } else if (sameText(remote, this.base)) {
       this.base = remote;
       this.persist();

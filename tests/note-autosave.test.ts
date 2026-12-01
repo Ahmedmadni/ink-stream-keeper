@@ -383,3 +383,36 @@ describe("note lifecycle checkpoints",()=>{
     expect(store.read()?.draft.content).toBe("mine");controller.stop();
   });
 });
+
+describe("remote revision reconciliation after an in-flight save",()=>{
+ test("newest remote version is reconciled after acknowledgement and stale arrivals are ignored",async()=>{
+   const {controller,calls}=setup();
+   controller.edit({content:"mine"});const pending=controller.flush();
+   controller.receiveRemote(version("latest",3));controller.receiveRemote(version("older",2));
+   expect(controller.getSnapshot().draft.content).toBe("mine");
+   calls[0].response.resolve(version("mine",1));await pending;
+   expect(controller.getSnapshot().draft.content).toBe("latest");
+   expect(controller.getSnapshot().state).toBe("clean");controller.stop();
+ });
+ test("deferred remote older than save acknowledgement cannot roll back saved data",async()=>{
+   const {controller,calls}=setup();controller.edit({content:"mine"});const pending=controller.flush();
+   controller.receiveRemote(version("stale",1));calls[0].response.resolve(version("mine",2));await pending;
+   expect(controller.getSnapshot().draft.content).toBe("mine");
+   expect(controller.getSnapshot().state).toBe("saved");controller.stop();
+ });
+ test("failed save plus deferred divergent remote preserves local input and exposes conflict",async()=>{
+   const {controller,calls,store}=setup();controller.edit({content:"mine"});const pending=controller.flush();
+   controller.receiveRemote(version("remote",3));calls[0].response.reject(Error("offline"));await pending;
+   expect(controller.getSnapshot().state).toBe("conflict");
+   expect(controller.getSnapshot().remote?.content).toBe("remote");
+   expect(store.read()?.draft.content).toBe("mine");
+   controller.receiveRemote(version("older",2));expect(controller.getSnapshot().remote?.content).toBe("remote");controller.stop();
+ });
+ test("detached controller never applies a queued remote revision",async()=>{
+   const {controller,calls,store}=setup();controller.edit({content:"mine"});const pending=controller.flush();
+   controller.receiveRemote(version("other",3));controller.stop();
+   calls[0].response.resolve(version("mine",1));await pending;
+   expect(controller.getSnapshot().draft.content).toBe("mine");
+   expect(store.read()?.draft.content).toBe("mine");
+ });
+});
