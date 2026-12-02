@@ -55,12 +55,16 @@ const second="55555555-5555-4555-8555-555555555555",password="safe encrypted off
    const bad=JSON.parse(raw);bad.ciphertext=(bad.ciphertext[0]==="A"?"B":"A")+bad.ciphertext.slice(1);
    try{await qa.importOfflineNotebookEdit(JSON.stringify(bad),accountId,noteId,password);}catch{tamper=true;}
    const before=await qa.openOfflineNotebookEdit(id,password);
+   let collision=false;
+   const different=await qa.encryptOfflineNotebookEdit({...before,draft:{...before.draft,title:"different valid revision"}},password);
+   try{await qa.importOfflineNotebookEdit(different,accountId,noteId,password);}catch{collision=true;}
+   const retained=await qa.exportOfflineNotebookEdit(id,password);
    // Simulate another device: use a new browser profile/origin below.
-   return {raw,identical:identical.status,wrong,foreign,wrongNote,tamper,wrongExport,before,count:(await qa.listOfflineNotebookEdits(accountId,noteId)).length};
+   return {raw,identical:identical.status,wrong,foreign,wrongNote,tamper,wrongExport,before,collision,retained,count:(await qa.listOfflineNotebookEdits(accountId,noteId)).length};
   },{accountId,other,noteId,editId,password});
   assert.equal(transfer.identical,"exists");assert.equal(transfer.count,2);
-  for(const key of ["wrong","foreign","wrongNote","tamper","wrongExport"])assert.equal(transfer[key],true,key);
-  assert.deepEqual(transfer.before,fixture.edit);assert.ok(!transfer.raw.includes("محتوى خاص"));
+  for(const key of ["wrong","foreign","wrongNote","tamper","wrongExport","collision"])assert.equal(transfer[key],true,key);
+  assert.deepEqual(transfer.before,fixture.edit);assert.equal(transfer.retained,transfer.raw);assert.ok(!transfer.raw.includes("محتوى خاص"));
   // An isolated fresh profile simulates a separate local installation.
   const fresh=await chromium.launchPersistentContext(resolve(dir,"fresh"),{headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined,args:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?["--no-sandbox","--disable-gpu","--disable-dev-shm-usage"]:[]});
   try{
