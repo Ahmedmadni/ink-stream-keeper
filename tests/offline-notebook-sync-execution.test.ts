@@ -64,3 +64,22 @@ test("failed write, failed readback or lock after write stay uncertain without d
   expect(f.state.writes).toBe(1);expect(JSON.stringify(f.edit)).toBe(before);
  }
 });
+
+test("account switch after remote read blocks write even with a previously approved revision",async()=>{
+ const f=fixture(),read=f.port.read,original=JSON.stringify(f.edit);
+ f.port.read=async(identity)=>{const value=await read(identity);f.state.account=crypto.randomUUID();return value;};
+ expect(await executeApprovedOfflineSync(f.edit,f.approval,f.port)).toBe("blocked");
+ expect(f.state.writes).toBe(0);expect(JSON.stringify(f.edit)).toBe(original);
+});
+test("account switch after write is uncertain, and cannot verify using another account",async()=>{
+ const f=fixture(),write=f.port.compareAndSet;
+ f.port.compareAndSet=async(expected,draft)=>{await write(expected,draft);f.state.account=crypto.randomUUID();};
+ expect(await executeApprovedOfflineSync(f.edit,f.approval,f.port)).toBe("uncertain");
+ expect(f.state.writes).toBe(1);expect(f.state.reads).toBe(1);
+});
+test("network failure before conditional write preserves the draft and does not attempt upload",async()=>{
+ const f=fixture(),original=JSON.stringify(f.edit);
+ f.port.read=async()=>{throw Error("offline");};
+ expect(await executeApprovedOfflineSync(f.edit,f.approval,f.port)).toBe("unavailable");
+ expect(f.state.writes).toBe(0);expect(JSON.stringify(f.edit)).toBe(original);
+});
