@@ -4,7 +4,7 @@ import {createPage,parseNotebook,serializeNotebook,type InkStroke,type PageStick
 import {OfflineInkPad} from "./OfflineInkPad";
 import {OfflineStickerControls} from "./OfflineStickerControls";
 import {openOfflineArchive} from "./storage";
-import {saveOfflineNotebookEdit,listOfflineNotebookEdits,openOfflineNotebookEdit,exportOfflineNotebookEdit,importOfflineNotebookEdit,OFFLINE_REVISION_LIMITS,type OfflineEditMetadata} from "./notebook-edit-storage";
+import {saveOfflineNotebookEdit,listOfflineNotebookEdits,openOfflineNotebookEdit,exportOfflineNotebookEdit,importOfflineNotebookEdit,archiveOfflineNotebookEdit,OFFLINE_REVISION_LIMITS,type OfflineEditMetadata} from "./notebook-edit-storage";
 import {files} from "@/services/files";
 import type {OfflineNotebookEdit} from "./notebook-edit-crypto";
 import type {OfflineNote} from "./crypto";
@@ -73,6 +73,11 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const [usage,setUsage]=useState<{records:number;chars:number}|null>(null);
  const [importFile,setImportFile]=useState<File|null>(null);
  const fileInput=useRef<HTMLInputElement>(null);
+ const [archiveTarget,setArchiveTarget]=useState<OfflineEditMetadata|null>(null);
+ const [archiveFile,setArchiveFile]=useState<File|null>(null);
+ const [archiveConfirmed,setArchiveConfirmed]=useState(false);
+ const archiveInput=useRef<HTMLInputElement>(null);
+ const resetArchive=()=>{setArchiveTarget(null);setArchiveFile(null);setArchiveConfirmed(false);if(archiveInput.current)archiveInput.current.value="";};
  const [revision,setRevision]=useState<OfflineNotebookEdit|null>(null);
  const active=useRef(true),saving=useRef(false);
  const dirty=title!==sourceTitle||text.trim().length>0||strokes.length>0||Object.keys(pageInk).length>0||Object.keys(pageHtml).length>0||Object.keys(pageStickers).length>0||appendText.trim().length>0;
@@ -96,6 +101,29 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   }).catch(()=>{if(current)setUsage(null);});
   return()=>{current=false;};
  },[accountId,rows]);
+ const archiveAllowed=!dirty&&!source&&!revision&&!drawing&&!draw;
+ useEffect(()=>{if(!archiveAllowed)resetArchive();},[archiveAllowed]);
+ const archiveRevision=async()=>{
+  if(!archiveAllowed||busy||saving.current||!archiveTarget||!archiveFile||!archiveConfirmed||!password||!active.current||document.hidden)return;
+  if(archiveTarget.accountId!==accountId||archiveTarget.noteId!==note.id)return;
+  saving.current=true;setBusy(true);setError("");setMessage("");
+  const current=()=>active.current&&!document.hidden;
+  let removed=false;
+  try{
+   if(archiveFile.size>OFFLINE_REVISION_LIMITS.fileBytes)throw Error("حجم الملف غير صالح.");
+   const raw=await archiveFile.text();
+   if(!current())return;
+   await archiveOfflineNotebookEdit(archiveTarget,raw,password,current);
+   removed=true;
+   if(!current())return;
+   setRows(previous=>previous?.filter(row=>row.editId!==archiveTarget.editId)??null);
+   resetArchive();
+   setMessage("أُزيلت النسخة المحلية المحددة بعد التحقق من ملفها المشفّر. احتفظ بالملف وكلمة مروره للاستعادة.");
+   const all=await listOfflineNotebookEdits(accountId,note.id);
+   if(current())setRows(all);
+  }catch{if(current())setError(removed?"أُزيلت النسخة المحددة، لكن تعذر تحديث القائمة؛ أعد فتح المحرر.":"تعذرت الأرشفة. تحقق من تطابق الملف وكلمة المرور؛ لم تُزل النسخة المحلية.");}
+  finally{saving.current=false;if(current()){setBusy(false);setPassword("");setArchiveConfirmed(false);}}
+ };
  const exportRevision=async(row:OfflineEditMetadata)=>{
   if(saving.current||busy||drawing||!password||!active.current||document.hidden)return;
   saving.current=true;setBusy(true);setError("");setMessage("");
@@ -232,8 +260,19 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   {rows?.map((row,i)=><div key={row.editId} className="flex flex-wrap gap-2 rounded-lg border border-border p-2">
    <button type="button" className={button+" flex-1 text-start"} disabled={busy||drawing||!password} onClick={()=>void read(row)}>فتح التعديل المحلي {i+1} · {new Date(row.createdAt).toLocaleString("ar-SA")}</button>
    <button type="button" className={button} aria-label={"تصدير التعديل المحلي "+(i+1)} disabled={busy||drawing||!password} onClick={()=>void exportRevision(row)}>تصدير مشفّر</button>
+   <button type="button" className={button} aria-label={"أرشفة التعديل المحلي "+(i+1)} disabled={busy||!archiveAllowed} onClick={()=>{resetArchive();setArchiveTarget(row);setPassword("");setError("");setMessage("");}}>أرشفة خارجية</button>
    <p className="w-full text-xs text-muted-foreground">{row.encryptedChars.toLocaleString("ar-SA")} حرف من النص المشفّر</p>
   </div>)}
+  {archiveTarget&&archiveAllowed&&<section aria-label="تأكيد الأرشفة الخارجية" className="space-y-3 rounded-xl border border-border p-3">
+   <h4 className="font-semibold">إزالة النسخة المحلية بعد التحقق من ملفها</h4>
+   <p className="text-xs">النسخة المحددة: {new Date(archiveTarget.createdAt).toLocaleString("ar-SA")} · {archiveTarget.editId.slice(0,8)}</p>
+   <p className="rounded-lg bg-warning/10 p-3">صدّر النسخة أولًا واحفظ الملف في مكان مستقل وآمن. بعد الإزالة لن تتمكن من فتحها هنا إلا باستيراد الملف مجددًا. فقدان الملف أو كلمة مروره يعني فقدان إمكانية استعادتها. التحقق لا يضمن بقاء الملف مستقبلًا.</p>
+   <label className="block">ملف الأرشفة الخارجي<input ref={archiveInput} aria-label="ملف الأرشفة الخارجي" className={field} type="file" accept=".mfrevision,application/json" disabled={busy} onChange={e=>{const next=e.target.files?.[0]??null;setArchiveConfirmed(false);if(next&&next.size>OFFLINE_REVISION_LIMITS.fileBytes){setArchiveFile(null);e.target.value="";setError("يتجاوز الملف الحد المسموح للنسخة المشفّرة.");}else{setArchiveFile(next);setError("");}}}/></label>
+   <p className="text-xs">أدخل كلمة مرور النسخة في حقل كلمة مرور التعديل المحلي أعلاه.</p>
+   <label className="flex items-start gap-2"><input type="checkbox" checked={archiveConfirmed} disabled={busy||!archiveFile} onChange={e=>setArchiveConfirmed(e.target.checked)}/>أحتفظ بنسخة خارجية مستقلة وأوافق على إزالة هذه النسخة من الجهاز</label>
+   <button type="button" className="min-h-11 rounded-xl border border-destructive px-3 font-medium text-destructive disabled:opacity-40" disabled={busy||!archiveFile||!password||!archiveConfirmed} onClick={()=>void archiveRevision()}>تحقق وأزل النسخة المحلية</button>
+   <button type="button" className={button} disabled={busy} onClick={()=>{resetArchive();setPassword("");}}>إلغاء الأرشفة</button>
+  </section>}
   {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><OfflineSyncComparison key={"compare-"+revision.editId} edit={revision} disabled={busy||drawing} onSaved={row=>setRows(previous=>[row,...(previous??[]).filter(item=>item.editId!==row.editId)])}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(revision)}>متابعة تحرير هذه النسخة</button><button type="button" className={button} disabled={busy||drawing} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
  </section>;
 }
