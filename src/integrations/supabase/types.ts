@@ -1341,6 +1341,7 @@ export type Database = {
         Args: { recurrence: string; value: string }
         Returns: string
       }
+      memoflow_offline_note_sync_ready_v1: { Args: never; Returns: boolean }
       memoflow_offline_note_cas_v1: {
         Args: {
           expected_account: string
