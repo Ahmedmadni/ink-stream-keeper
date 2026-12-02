@@ -4,7 +4,8 @@ import {createPage,parseNotebook,serializeNotebook,type InkStroke,type PageStick
 import {OfflineInkPad} from "./OfflineInkPad";
 import {OfflineStickerControls} from "./OfflineStickerControls";
 import {openOfflineArchive} from "./storage";
-import {saveOfflineNotebookEdit,listOfflineNotebookEdits,openOfflineNotebookEdit,type OfflineEditMetadata} from "./notebook-edit-storage";
+import {saveOfflineNotebookEdit,listOfflineNotebookEdits,openOfflineNotebookEdit,exportOfflineNotebookEdit,importOfflineNotebookEdit,OFFLINE_REVISION_LIMITS,type OfflineEditMetadata} from "./notebook-edit-storage";
+import {files} from "@/services/files";
 import type {OfflineNotebookEdit} from "./notebook-edit-crypto";
 import type {OfflineNote} from "./crypto";
 import {OfflineNotebookReader} from "./OfflineNotebookReader";
@@ -69,6 +70,9 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const updatePageHtml=(html:string)=>{if(!editingPage)return;setPageHtml(previous=>{const updated={...previous};if(html===editingPage.html)delete updated[editingPage.id];else updated[editingPage.id]=html;return updated;});};
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
  const [rows,setRows]=useState<OfflineEditMetadata[]|null>(null);
+ const [usage,setUsage]=useState<{records:number;chars:number}|null>(null);
+ const [importFile,setImportFile]=useState<File|null>(null);
+ const fileInput=useRef<HTMLInputElement>(null);
  const [revision,setRevision]=useState<OfflineNotebookEdit|null>(null);
  const active=useRef(true),saving=useRef(false);
  const dirty=title!==sourceTitle||text.trim().length>0||strokes.length>0||Object.keys(pageInk).length>0||Object.keys(pageHtml).length>0||Object.keys(pageStickers).length>0||appendText.trim().length>0;
@@ -85,6 +89,41 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   void listOfflineNotebookEdits(accountId,note.id).then(value=>{if(active.current)setRows(value);}).catch(()=>{if(active.current)setError("تعذر قراءة سجل التعديلات المحلية.");});
   return()=>{active.current=false;document.removeEventListener("visibilitychange",hide);};
  },[accountId,note.id]);
+ useEffect(()=>{
+  let current=true;setUsage(null);
+  void listOfflineNotebookEdits(accountId).then(all=>{
+   if(current&&active.current)setUsage({records:all.length,chars:all.reduce((sum,row)=>sum+row.encryptedChars,0)});
+  }).catch(()=>{if(current)setUsage(null);});
+  return()=>{current=false;};
+ },[accountId,rows]);
+ const exportRevision=async(row:OfflineEditMetadata)=>{
+  if(saving.current||busy||drawing||!password||!active.current||document.hidden)return;
+  saving.current=true;setBusy(true);setError("");setMessage("");
+  try{
+   const raw=await exportOfflineNotebookEdit(row,password);
+   if(!active.current||document.hidden)return;
+   const result=await files.save(new Blob([raw],{type:"application/json"}),"MemoFlow-revision-"+row.editId+".mfrevision");
+   if(active.current&&!document.hidden)setMessage(result.mode==="cancelled"?"أُلغي حفظ الملف.":result.mode==="browser"?"بدأ تنزيل ملف النسخة المشفّرة.":"حُفظ ملف النسخة المشفّرة.");
+  }catch{if(active.current)setError("تعذر تصدير النسخة؛ تحقق من كلمة المرور وإمكانية حفظ الملف.");}
+  finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
+ };
+ const restoreRevision=async()=>{
+  if(saving.current||busy||drawing||!importFile||!password||!active.current||document.hidden)return;
+  saving.current=true;setBusy(true);setError("");setMessage("");
+  try{
+   if(importFile.size>OFFLINE_REVISION_LIMITS.fileBytes)throw Error("يتجاوز الملف الحد المسموح للنسخة المشفّرة.");
+   const raw=await importFile.text();
+   const current=()=>active.current&&!document.hidden;
+   if(!current())return;
+   const restored=await importOfflineNotebookEdit(raw,accountId,note.id,password,current);
+   if(!current())return;
+   const all=await listOfflineNotebookEdits(accountId,note.id);
+   if(!current())return;
+   setRows(all);setImportFile(null);if(fileInput.current)fileInput.current.value="";
+   setMessage(restored.status==="exists"?"هذه النسخة المشفّرة موجودة بالفعل؛ لم تُكرّر أو تُستبدل.":"استُعيدت نسخة مشفّرة مستقلة؛ لم تتغير النسخ السابقة أو الخادم.");
+  }catch{if(active.current)setError("تعذر استعادة الملف. تحقق من كلمة المرور وهوية الدفتر وسلامة الملف والسعة المتاحة.");}
+  finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
+ };
  const save=async()=>{
   if(!parsed||!dirty||saving.current||drawing||!withinLimit||!password||rows===null||appendText.trim())return;
   saving.current=true;setBusy(true);setError("");setMessage("");setRevision(null);
@@ -177,7 +216,24 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="text-destructive">{error}</p>}
   <h3 className="font-semibold">التعديلات المحلية المحفوظة ({rows?.length??"…"})</h3>
   <p className="text-xs text-muted-foreground">كل حفظ ينشئ نسخة مستقلة. افتح نسخة سابقة بكلمة مرورها ثم اختر متابعة تحريرها. تبقى النسخ السابقة والأصل محفوظة. لا توجد مزامنة أو حذف تلقائي.</p>
-  {rows?.map((row,i)=><button key={row.editId} type="button" className={button+" w-full text-start"} disabled={busy||drawing||!password} onClick={()=>void read(row)}>فتح التعديل المحلي {i+1} · {new Date(row.createdAt).toLocaleString("ar-SA")}</button>)}
+  <section className="space-y-3 rounded-xl border border-border p-3" aria-label="إدارة النسخ المشفّرة">
+   <h4 className="font-semibold">السعة والنقل بين الأجهزة</h4>
+   {usage?<div className="space-y-1 text-xs">
+    <p>نسخ الحساب على هذا الجهاز: {usage.records} / {OFFLINE_REVISION_LIMITS.records}</p>
+    <progress className="w-full" aria-label="عدد النسخ المستخدمة" max={OFFLINE_REVISION_LIMITS.records} value={usage.records}/>
+    <p>حجم النص المشفّر: {(usage.chars/1048576).toFixed(2)} / 64 (مليون حرف ثنائيًّا)</p>
+    <progress className="w-full" aria-label="سعة النص المشفر المستخدمة" max={OFFLINE_REVISION_LIMITS.encryptedChars} value={usage.chars}/>
+    <p>السعة تخص جميع دفاتر هذا الحساب، ولا تمثل المساحة الفعلية على القرص. لا تُحذف النسخ تلقائيًا.</p>
+   </div>:<p className="text-xs text-muted-foreground">لم تُقرأ سعة التخزين بعد.</p>}
+   <p className="text-xs">اختر ملفًا مشفّرًا للدفتر نفسه وأدخل كلمة مرور الملف في حقل كلمة مرور التعديل المحلي أعلاه. لا يُرفع الملف إلى الخادم.</p>
+   <label className="block">ملف نسخة مشفّرة<input ref={fileInput} aria-label="ملف نسخة مشفّرة" className={field} type="file" accept=".mfrevision,application/json" disabled={busy||drawing} onChange={e=>{const file=e.target.files?.[0]??null;if(file&&file.size>OFFLINE_REVISION_LIMITS.fileBytes){setImportFile(null);e.target.value="";setError("يتجاوز الملف الحد المسموح للنسخة المشفّرة.");}else{setImportFile(file);setError("");}}}/></label>
+   <button type="button" className={button} disabled={busy||drawing||!importFile||!password} onClick={()=>void restoreRevision()}>استعادة ملف نسخة مشفّرة</button>
+  </section>
+  {rows?.map((row,i)=><div key={row.editId} className="flex flex-wrap gap-2 rounded-lg border border-border p-2">
+   <button type="button" className={button+" flex-1 text-start"} disabled={busy||drawing||!password} onClick={()=>void read(row)}>فتح التعديل المحلي {i+1} · {new Date(row.createdAt).toLocaleString("ar-SA")}</button>
+   <button type="button" className={button} aria-label={"تصدير التعديل المحلي "+(i+1)} disabled={busy||drawing||!password} onClick={()=>void exportRevision(row)}>تصدير مشفّر</button>
+   <p className="w-full text-xs text-muted-foreground">{Math.ceil(row.encryptedChars/1024)} KiB تقريبًا من النص المشفّر</p>
+  </div>)}
   {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><OfflineSyncComparison key={"compare-"+revision.editId} edit={revision} disabled={busy||drawing} onSaved={row=>setRows(previous=>[row,...(previous??[]).filter(item=>item.editId!==row.editId)])}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(revision)}>متابعة تحرير هذه النسخة</button><button type="button" className={button} disabled={busy||drawing} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
  </section>;
 }
