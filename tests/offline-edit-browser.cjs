@@ -78,6 +78,34 @@ const second="55555555-5555-4555-8555-555555555555",password="safe encrypted off
    assert.equal(imported.first,"inserted");assert.equal(imported.repeat,"exists");assert.equal(imported.count,1);
    assert.equal(imported.exported,transfer.raw);assert.deepEqual(imported.edit,fixture.edit);
   }finally{await fresh.close();}
-  console.log("PASS: immutable encrypted revisions survive browser restart and portable transfer into a separate profile; wrong passwords, tampering and foreign identities rejected.");
+  const archived=await page.evaluate(async({accountId,other,noteId,editId,second,password,raw})=>{
+   const qa=globalThis.offlineEditQA,id={accountId,noteId,editId};
+   const rejected=[];
+   for(const [target,file,pass,active] of [
+    [id,raw,"incorrect archive password",()=>true],
+    [id,raw+" ",password,()=>true],
+    [{...id,accountId:other},raw,password,()=>true],
+    [{...id,editId:second},raw,password,()=>true],
+    [id,raw,password,()=>false],
+   ]){
+    try{await qa.archiveOfflineNotebookEdit(target,file,pass,active);rejected.push(false);}catch{rejected.push(true);}
+   }
+   const before=await qa.listOfflineNotebookEdits(accountId,noteId);
+   let calls=0,canceled=false;
+   try{await qa.archiveOfflineNotebookEdit(id,raw,password,()=>++calls<4);}catch{canceled=true;}
+   const retained=await qa.exportOfflineNotebookEdit(id,password);
+   await qa.archiveOfflineNotebookEdit(id,raw,password,()=>true);
+   const after=await qa.listOfflineNotebookEdits(accountId,noteId);
+   const otherAfter=await qa.listOfflineNotebookEdits(other);
+   let missing=false;try{await qa.openOfflineNotebookEdit(id,password);}catch{missing=true;}
+   const restore=await qa.importOfflineNotebookEdit(raw,accountId,noteId,password);
+   return {rejected,before,after,otherAfter,canceled,retained,missing,restore:restore.status,edit:await qa.openOfflineNotebookEdit(id,password)};
+  },{accountId,other,noteId,editId,second,password,raw:transfer.raw});
+  assert.deepEqual(archived.rejected,[true,true,true,true,true]);
+  assert.equal(archived.canceled,true);assert.equal(archived.retained,transfer.raw);
+  assert.equal(archived.before.length,2);assert.equal(archived.after.length,1);
+  assert.equal(archived.after[0].editId,second);assert.equal(archived.otherAfter.length,1);
+  assert.equal(archived.missing,true);assert.equal(archived.restore,"inserted");assert.deepEqual(archived.edit,fixture.edit);
+  console.log("PASS: verified external archive removal, cancellation rollback, account isolation, and exact encrypted restoration.");
  }finally{if(context)await context.close();if(server)await new Promise(done=>server.close(done));rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
