@@ -197,6 +197,7 @@ const sourceFiles=[{name:"protected-fixture.pdf",mime:"application/pdf",bytes:fi
 const attachmentRows=sourceFiles.map(f=>({id:f.id,user_id:user.id,note_id:notes[0].id,name:f.name,mime_type:f.mime,size_bytes:f.bytes.length,storage_path:f.path,created_at:notes[0].created_at}));
 let failVaultPinWrite = false;
 const vaultPinWrites = [];
+let offlineSyncWrites=0,offlineSyncLoseAck=false;
 
 (async () => {
   const serverToken = require("node:crypto").randomUUID();
@@ -303,6 +304,15 @@ const vaultPinWrites = [];
         if (table === "profiles") {
           if (req.method() === "PATCH") profile = { ...profile, ...req.postDataJSON() };
           result = profile;
+        }
+        if(table==="memoflow_offline_note_cas_v1"){
+          assert.equal(req.method(),"POST");assert.ok(u.pathname.includes("/rpc/"));
+          const args=req.postDataJSON();assert.equal(args.expected_account,user.id);offlineSyncWrites++;
+          const row=notes.find(n=>n.id===args.expected_note&&n.user_id===args.expected_account);
+          if(!row||row.updated_at!==args.expected_updated_at||row.title!==args.expected_title||row.content!==args.expected_content)return route.fulfill({json:false});
+          Object.assign(row,{title:args.next_title,content:args.next_content,updated_at:new Date(Date.parse(row.updated_at)+1000).toISOString()});
+          if(offlineSyncLoseAck)return route.fulfill({status:503,json:{message:"fixture lost acknowledgement"}});
+          return route.fulfill({json:true});
         }
         if (table === "notes") {
           if (req.method() === "PATCH") {
@@ -877,6 +887,40 @@ const vaultPinWrites = [];
     await revisionReader.getByText("صفحة 1 من 4",{exact:true}).waitFor();
     assert.equal(await revisionReader.locator('[aria-label="ملصق calculator"]').count(),0);
     assert.equal(await revisionReader.locator('[data-stroke-id="'+archivedStroke+'"]').getAttribute("d"),priorArchivedPath);
+    // Only the explicitly approved saved revision may be uploaded.
+    await context.setOffline(false);
+    await comparison.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
+    const syncButton=comparison.getByRole("button",{name:"مزامنة هذه النسخة الآن",exact:true});
+    const consent=comparison.getByRole("checkbox",{name:"أوافق على رفع هذه النسخة إلى الخادم"});
+    await syncButton.waitFor();
+    assert.equal(await syncButton.isDisabled(),true);
+    assert.equal(offlineSyncWrites,0);
+    await consent.check();
+    remoteFixture.title="تغيير بعد الموافقة";
+    await syncButton.click();
+    await comparison.getByText("تغيرت نسخة الخادم. أعد المقارنة؛ لم يُستبدل التعديل المتزامن.",{exact:true}).waitFor();
+    assert.equal(offlineSyncWrites,0);
+    assert.equal(remoteFixture.title,"تغيير بعد الموافقة");
+    remoteFixture.title=originalTitle;
+    await comparison.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
+    await syncButton.waitFor();
+    assert.equal(await consent.isChecked(),false);
+    const originalRemoteContent=remoteFixture.content;
+    offlineSyncLoseAck=true;
+    await consent.check();
+    await syncButton.click();
+    await comparison.getByText("تم التحقق من تطابق المحتوى المحفوظ على الخادم. النسخة المحلية المشفّرة محفوظة.",{exact:true}).waitFor({timeout:25000});
+    assert.equal(offlineSyncWrites,1);
+    assert.equal(remoteFixture.title,"عنوان محلي جديد");
+    assert.notEqual(remoteFixture.content,originalRemoteContent);
+    assert.equal(await syncButton.isDisabled(),true);
+    await comparison.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
+    await comparison.getByText("المحتوى المحلي مطابق للمحتوى البعيد.",{exact:true}).waitFor();
+    assert.equal(await syncButton.count(),0);
+    assert.equal(offlineSyncWrites,1);
+    await localEditor.getByRole("heading",{name:"التعديلات المحلية المحفوظة (4)",exact:true}).waitFor();
+    await comparison.getByRole("button",{name:"إغلاق المقارنة",exact:true}).click();
+    await context.setOffline(true);
     await localEditor.getByRole("button",{name:"العودة للأرشيف"}).click();
     await visual.locator('[data-stroke-id="'+archivedStroke+'"]').waitFor();
     assert.equal(await visual.getByText("صفحة 1 من 2",{exact:true}).count(),1);
