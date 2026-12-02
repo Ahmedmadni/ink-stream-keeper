@@ -221,7 +221,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    {usage?<div className="space-y-1 text-xs">
     <p>نسخ الحساب على هذا الجهاز: {usage.records} / {OFFLINE_REVISION_LIMITS.records}</p>
     <progress className="w-full" aria-label="عدد النسخ المستخدمة" max={OFFLINE_REVISION_LIMITS.records} value={usage.records}/>
-    <p>حجم النص المشفّر: {(usage.chars/1048576).toFixed(2)} / 64 (مليون حرف ثنائيًّا)</p>
+    <p>حجم النص المشفّر: {usage.chars.toLocaleString("ar-SA")} / {OFFLINE_REVISION_LIMITS.encryptedChars.toLocaleString("ar-SA")} حرف</p>
     <progress className="w-full" aria-label="سعة النص المشفر المستخدمة" max={OFFLINE_REVISION_LIMITS.encryptedChars} value={usage.chars}/>
     <p>السعة تخص جميع دفاتر هذا الحساب، ولا تمثل المساحة الفعلية على القرص. لا تُحذف النسخ تلقائيًا.</p>
    </div>:<p className="text-xs text-muted-foreground">لم تُقرأ سعة التخزين بعد.</p>}
@@ -232,7 +232,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   {rows?.map((row,i)=><div key={row.editId} className="flex flex-wrap gap-2 rounded-lg border border-border p-2">
    <button type="button" className={button+" flex-1 text-start"} disabled={busy||drawing||!password} onClick={()=>void read(row)}>فتح التعديل المحلي {i+1} · {new Date(row.createdAt).toLocaleString("ar-SA")}</button>
    <button type="button" className={button} aria-label={"تصدير التعديل المحلي "+(i+1)} disabled={busy||drawing||!password} onClick={()=>void exportRevision(row)}>تصدير مشفّر</button>
-   <p className="w-full text-xs text-muted-foreground">{Math.ceil(row.encryptedChars/1024)} KiB تقريبًا من النص المشفّر</p>
+   <p className="w-full text-xs text-muted-foreground">{row.encryptedChars.toLocaleString("ar-SA")} حرف من النص المشفّر</p>
   </div>)}
   {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><OfflineSyncComparison key={"compare-"+revision.editId} edit={revision} disabled={busy||drawing} onSaved={row=>setRows(previous=>[row,...(previous??[]).filter(item=>item.editId!==row.editId)])}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(revision)}>متابعة تحرير هذه النسخة</button><button type="button" className={button} disabled={busy||drawing} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
  </section>;
