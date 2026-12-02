@@ -8,6 +8,7 @@ const uuid=z.string().uuid();
 const MAX_RECORDS=32;
 const MAX_ACCOUNT_CHARS=64*1024*1024;
 const MAX_RECORD_CHARS=Math.ceil((12*1024*1024+16)/3)*4+4096;
+export const OFFLINE_REVISION_LIMITS=Object.freeze({records:MAX_RECORDS,encryptedChars:MAX_ACCOUNT_CHARS,fileBytes:MAX_RECORD_CHARS});
 export type OfflineEditMetadata=OfflineEditIdentity&{createdAt:string;encryptedChars:number};
 type Row=OfflineEditMetadata&{version:1;key:string;encrypted:string};
 const keyOf=(id:OfflineEditIdentity)=>[uuid.parse(id.accountId),uuid.parse(id.noteId),uuid.parse(id.editId)].join(":");
@@ -65,11 +66,12 @@ async function getRow(id:OfflineEditIdentity):Promise<Row>{
  });
 }
 /** Atomic append, optionally accepting only byte-identical existing ciphertext. */
-async function insertRow(row:Row,allowIdentical:boolean):Promise<"inserted"|"exists">{
+async function insertRow(row:Row,allowIdentical:boolean,isActive=()=>true):Promise<"inserted"|"exists">{
  return transaction<"inserted"|"exists">("readwrite",(store,done,fail)=>{
   let count=0,chars=0;
   const request=store.index(ACCOUNT).openCursor(IDBKeyRange.only(row.accountId));
   request.onsuccess=()=>{try{
+   if(!isActive())throw Error("توقف الاستيراد بسبب إغلاق المحرر.");
    const cursor=request.result;
    if(cursor){
     const prior=checkedRow(cursor.value);
@@ -137,14 +139,15 @@ export async function exportOfflineNotebookEdit(id:OfflineEditIdentity,password:
  * An identical ciphertext is idempotent; a different existing revision with
  * the same identity is rejected. Never replace a stored version.
  */
-export async function importOfflineNotebookEdit(raw:string,accountId:string,noteId:string,password:string):Promise<{status:"inserted"|"exists";row:OfflineEditMetadata}>{
+export async function importOfflineNotebookEdit(raw:string,accountId:string,noteId:string,password:string,isActive=()=>true):Promise<{status:"inserted"|"exists";row:OfflineEditMetadata}>{
  uuid.parse(accountId);uuid.parse(noteId);
  if(typeof raw!=="string"||raw.length>MAX_RECORD_CHARS)throw Error("حجم ملف التعديل المشفر غير صالح.");
  const identity=z.object({accountId:uuid,noteId:uuid,editId:uuid}).parse(JSON.parse(raw));
  if(identity.accountId!==accountId||identity.noteId!==noteId)throw Error("الملف لا يخص الحساب والدفتر المحددين.");
  await decryptOfflineNotebookEdit(raw,password,identity);
  const row=checkedRow({version:1,key:keyOf(identity),...identity,createdAt:new Date().toISOString(),encryptedChars:raw.length,encrypted:raw});
- const status=await insertRow(row,true);
+ if(!isActive())throw Error("توقف الاستيراد بسبب إغلاق المحرر.");
+ const status=await insertRow(row,true,isActive);
  const stored=await getRow(identity);
  if(stored.encrypted!==raw)throw Error("تعذر التحقق من النسخة المستوردة.");
  return {status,row:metadata(stored)};
