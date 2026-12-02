@@ -152,3 +152,36 @@ export async function importOfflineNotebookEdit(raw:string,accountId:string,note
  if(stored.encrypted!==raw)throw Error("تعذر التحقق من النسخة المستوردة.");
  return {status,row:metadata(stored)};
 }
+
+/** Explicit local removal only after the caller has re-selected an independent
+ * encrypted export. Verify exact ciphertext and password, then compare/delete
+ * within a single transaction. Never modifies the archive or remote note.
+ * A file check proves readable matching bytes, not future external durability.
+ */
+export async function archiveOfflineNotebookEdit(id:OfflineEditIdentity,externalRaw:string,password:string,isActive:()=>boolean):Promise<void>{
+ const expected=metadataIdentity(id),key=keyOf(expected);
+ if(!isActive())throw Error("توقف الأرشفة بسبب إغلاق المحرر.");
+ if(typeof externalRaw!=="string"||externalRaw.length>MAX_RECORD_CHARS)throw Error("حجم ملف النسخة المشفرة غير صالح.");
+ const initial=await getRow(expected);
+ if(initial.encrypted!==externalRaw)throw Error("الملف الخارجي لا يطابق النسخة المحلية بالضبط.");
+ await decryptOfflineNotebookEdit(externalRaw,password,expected);
+ if(!isActive())throw Error("توقف الأرشفة بسبب إغلاق المحرر.");
+ await transaction<void>("readwrite",(store,done,fail)=>{
+  const get=store.get(key);
+  get.onsuccess=()=>{try{
+   if(!isActive())throw Error("توقف الأرشفة بسبب إغلاق المحرر.");
+   const current=checkedRow(get.result);
+   if(current.key!==key||current.encrypted!==externalRaw||current.createdAt!==initial.createdAt)
+    throw Error("تغيرت النسخة المحلية أثناء التحقق؛ لم تُحذف.");
+   const remove=store.delete(key);
+   remove.onsuccess=()=>{try{
+    if(!isActive())throw Error("توقف الأرشفة بسبب إغلاق المحرر.");
+    const verify=store.get(key);
+    verify.onsuccess=()=>{try{
+     if(!isActive()||verify.result!==undefined)throw Error("تعذر التحقق من إزالة النسخة المحلية.");
+     done(undefined);
+    }catch(error){fail(error);}};
+   }catch(error){fail(error);}};
+  }catch(error){fail(error);}};
+ });
+}
