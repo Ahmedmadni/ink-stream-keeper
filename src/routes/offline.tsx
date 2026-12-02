@@ -125,7 +125,7 @@ function OfflineArchiveReader() {
 
   return (
     <main className="min-h-dvh bg-background px-4 py-6 text-foreground safe-x safe-bottom">
-      <div className="mx-auto max-w-3xl space-y-5">
+      <div className={"mx-auto min-w-0 space-y-5 "+(editing&&selectedNote?"max-w-6xl":"max-w-3xl")}>
         <header className="flex items-center justify-between gap-2">
           <div>
             <h1 className="text-2xl font-bold">الأرشيف المحلي المشفّر</h1>
