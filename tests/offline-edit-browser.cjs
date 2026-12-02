@@ -44,6 +44,40 @@ const second="55555555-5555-4555-8555-555555555555",password="safe encrypted off
   },{accountId,other,noteId,editId,second,password});
   assert.deepEqual(after.edit,fixture.edit);assert.equal(after.own.length,2);assert.equal(after.other.length,1);
   assert.equal(after.wrong,true);assert.equal(after.foreign,true);
-  console.log("PASS: immutable encrypted offline notebook revisions survive browser restart; duplicate, account and password checks.");
+  const transfer=await page.evaluate(async({accountId,other,noteId,editId,password})=>{
+   const qa=globalThis.offlineEditQA,id={accountId,noteId,editId},raw=await qa.exportOfflineNotebookEdit(id,password);
+   const identical=await qa.importOfflineNotebookEdit(raw,accountId,noteId,password);
+   let wrong=false,foreign=false,wrongNote=false,tamper=false,wrongExport=false;
+   try{await qa.exportOfflineNotebookEdit(id,"incorrect password for export");}catch{wrongExport=true;}
+   try{await qa.importOfflineNotebookEdit(raw,accountId,noteId,"incorrect password for import");}catch{wrong=true;}
+   try{await qa.importOfflineNotebookEdit(raw,other,noteId,password);}catch{foreign=true;}
+   try{await qa.importOfflineNotebookEdit(raw,accountId,crypto.randomUUID(),password);}catch{wrongNote=true;}
+   const bad=JSON.parse(raw);bad.ciphertext=(bad.ciphertext[0]==="A"?"B":"A")+bad.ciphertext.slice(1);
+   try{await qa.importOfflineNotebookEdit(JSON.stringify(bad),accountId,noteId,password);}catch{tamper=true;}
+   const before=await qa.openOfflineNotebookEdit(id,password);
+   let collision=false;
+   const different=await qa.encryptOfflineNotebookEdit({...before,draft:{...before.draft,title:"different valid revision"}},password);
+   try{await qa.importOfflineNotebookEdit(different,accountId,noteId,password);}catch{collision=true;}
+   const retained=await qa.exportOfflineNotebookEdit(id,password);
+   // Simulate another device: use a new browser profile/origin below.
+   return {raw,identical:identical.status,wrong,foreign,wrongNote,tamper,wrongExport,before,collision,retained,count:(await qa.listOfflineNotebookEdits(accountId,noteId)).length};
+  },{accountId,other,noteId,editId,password});
+  assert.equal(transfer.identical,"exists");assert.equal(transfer.count,2);
+  for(const key of ["wrong","foreign","wrongNote","tamper","wrongExport","collision"])assert.equal(transfer[key],true,key);
+  assert.deepEqual(transfer.before,fixture.edit);assert.equal(transfer.retained,transfer.raw);assert.ok(!transfer.raw.includes("محتوى خاص"));
+  // An isolated fresh profile simulates a separate local installation.
+  const fresh=await chromium.launchPersistentContext(resolve(dir,"fresh"),{headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined,args:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?["--no-sandbox","--disable-gpu","--disable-dev-shm-usage"]:[]});
+  try{
+   const freshPage=fresh.pages()[0]||await fresh.newPage();await freshPage.goto(url);await freshPage.waitForFunction(()=>!!globalThis.offlineEditQA);
+   const imported=await freshPage.evaluate(async({accountId,noteId,editId,password,raw})=>{
+    const qa=globalThis.offlineEditQA,id={accountId,noteId,editId};
+    const first=await qa.importOfflineNotebookEdit(raw,accountId,noteId,password);
+    const repeat=await qa.importOfflineNotebookEdit(raw,accountId,noteId,password);
+    return {first:first.status,repeat:repeat.status,edit:await qa.openOfflineNotebookEdit(id,password),exported:await qa.exportOfflineNotebookEdit(id,password),count:(await qa.listOfflineNotebookEdits(accountId,noteId)).length};
+   },{accountId,noteId,editId,password,raw:transfer.raw});
+   assert.equal(imported.first,"inserted");assert.equal(imported.repeat,"exists");assert.equal(imported.count,1);
+   assert.equal(imported.exported,transfer.raw);assert.deepEqual(imported.edit,fixture.edit);
+  }finally{await fresh.close();}
+  console.log("PASS: immutable encrypted revisions survive browser restart and portable transfer into a separate profile; wrong passwords, tampering and foreign identities rejected.");
  }finally{if(context)await context.close();if(server)await new Promise(done=>server.close(done));rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

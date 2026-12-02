@@ -64,28 +64,36 @@ async function getRow(id:OfflineEditIdentity):Promise<Row>{
   }catch(error){fail(error);}};
  });
 }
+/** Atomic append, optionally accepting only byte-identical existing ciphertext. */
+async function insertRow(row:Row,allowIdentical:boolean):Promise<"inserted"|"exists">{
+ return transaction<"inserted"|"exists">("readwrite",(store,done,fail)=>{
+  let count=0,chars=0;
+  const request=store.index(ACCOUNT).openCursor(IDBKeyRange.only(row.accountId));
+  request.onsuccess=()=>{try{
+   const cursor=request.result;
+   if(cursor){
+    const prior=checkedRow(cursor.value);
+    if(prior.accountId!==row.accountId)throw Error("تعديل يخص حسابًا مختلفًا.");
+    if(prior.key===row.key){
+     if(allowIdentical&&prior.encrypted===row.encrypted){done("exists");return;}
+     throw Error("توجد نسخة بالهوية نفسها؛ لا يمكن استبدالها.");
+    }
+    count++;chars+=prior.encryptedChars;
+    cursor.continue();return;
+   }
+   if(count>=MAX_RECORDS||chars+row.encryptedChars>MAX_ACCOUNT_CHARS)throw Error("بلغت سعة التعديلات المحلية؛ لا تُحذف النسخ السابقة تلقائيًا.");
+   const add=store.add(row);
+   add.onsuccess=()=>done("inserted");
+  }catch(error){fail(error);}};
+ });
+}
 /** Immutable per-revision add. Capacity checks and insert share one serialized
  * IndexedDB transaction; no eviction or overwrite of unsynchronized edits. */
 export async function saveOfflineNotebookEdit(input:OfflineNotebookEdit,password:string):Promise<OfflineEditMetadata>{
  const edit=validateOfflineNotebookEdit(input);
  const encrypted=await encryptOfflineNotebookEdit(edit,password);
  const row=checkedRow({version:1,key:keyOf(edit),...metadataIdentity(edit),createdAt:new Date().toISOString(),encryptedChars:encrypted.length,encrypted});
- await transaction<void>("readwrite",(store,done,fail)=>{
-  let count=0,chars=0;
-  const request=store.index(ACCOUNT).openCursor(IDBKeyRange.only(edit.accountId));
-  request.onsuccess=()=>{try{
-   const cursor=request.result;
-   if(cursor){
-    const prior=checkedRow(cursor.value);
-    if(prior.accountId!==edit.accountId)throw Error("تعديل يخص حسابًا مختلفًا.");
-    count++;chars+=prior.encryptedChars;
-    if(count>=MAX_RECORDS||chars+row.encryptedChars>MAX_ACCOUNT_CHARS)throw Error("بلغت سعة التعديلات المحلية؛ لا تُحذف النسخ السابقة تلقائيًا.");
-    cursor.continue();return;
-   }
-   const add=store.add(row);
-   add.onsuccess=()=>done(undefined);
-  }catch(error){fail(error);}};
- });
+ await insertRow(row,false);
  const stored=await getRow(edit);
  if(stored.encrypted!==encrypted||stored.createdAt!==row.createdAt)throw Error("تعذر التحقق من قراءة التعديل المشفر.");
  const verified=await decryptOfflineNotebookEdit(stored.encrypted,password,edit);
@@ -114,4 +122,30 @@ export async function listOfflineNotebookEdits(accountId:string,noteId?:string):
 export async function openOfflineNotebookEdit(id:OfflineEditIdentity,password:string):Promise<OfflineNotebookEdit>{
  const row=await getRow(id);
  return decryptOfflineNotebookEdit(row.encrypted,password,id);
+}
+
+/** Portable export: only authenticated ciphertext is returned, never plaintext.
+ * Password verification prevents exporting a damaged or mismatched revision.
+ */
+export async function exportOfflineNotebookEdit(id:OfflineEditIdentity,password:string):Promise<string>{
+ const row=await getRow(id);
+ await decryptOfflineNotebookEdit(row.encrypted,password,id);
+ return row.encrypted;
+}
+/** Import a single encrypted revision for the currently unlocked account/note.
+ * Authenticate the complete envelope before opening any write transaction.
+ * An identical ciphertext is idempotent; a different existing revision with
+ * the same identity is rejected. Never replace a stored version.
+ */
+export async function importOfflineNotebookEdit(raw:string,accountId:string,noteId:string,password:string):Promise<{status:"inserted"|"exists";row:OfflineEditMetadata}>{
+ uuid.parse(accountId);uuid.parse(noteId);
+ if(typeof raw!=="string"||raw.length>MAX_RECORD_CHARS)throw Error("حجم ملف التعديل المشفر غير صالح.");
+ const identity=z.object({accountId:uuid,noteId:uuid,editId:uuid}).parse(JSON.parse(raw));
+ if(identity.accountId!==accountId||identity.noteId!==noteId)throw Error("الملف لا يخص الحساب والدفتر المحددين.");
+ await decryptOfflineNotebookEdit(raw,password,identity);
+ const row=checkedRow({version:1,key:keyOf(identity),...identity,createdAt:new Date().toISOString(),encryptedChars:raw.length,encrypted:raw});
+ const status=await insertRow(row,true);
+ const stored=await getRow(identity);
+ if(stored.encrypted!==raw)throw Error("تعذر التحقق من النسخة المستوردة.");
+ return {status,row:metadata(stored)};
 }
