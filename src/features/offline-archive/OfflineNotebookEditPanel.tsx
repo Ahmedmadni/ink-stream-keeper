@@ -71,6 +71,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState("");
  const [rows,setRows]=useState<OfflineEditMetadata[]|null>(null);
  const [usage,setUsage]=useState<{records:number;chars:number}|null>(null);
+ const [showManagement,setShowManagement]=useState(true);
  const [importFile,setImportFile]=useState<File|null>(null);
  const fileInput=useRef<HTMLInputElement>(null);
  const [archiveTarget,setArchiveTarget]=useState<OfflineEditMetadata|null>(null);
@@ -204,10 +205,21 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setStickerEdits({});setAppendText("");setRevision(null);setPassword("");setError("");setMessage("");
  };
  const close=()=>{if(!busy&&!drawing&&(!dirty||window.confirm("إغلاق المحرر دون حفظ التغييرات الحالية؟")))onClose();};
- return <section aria-label="التحرير المحلي المشفر" className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm">
+ return <section aria-label="التحرير المحلي المشفر" className="@container min-w-0 space-y-3 rounded-2xl border border-border bg-card p-3 text-sm sm:p-4">
   <div className="flex items-center justify-between gap-2"><h2 className="font-bold">تعديل محلي مستقل</h2><button type="button" className={button} onClick={close} disabled={busy}>العودة للأرشيف</button></div>
   <p className="text-muted-foreground">غيّر العنوان أو أضف صفحات نصية ورسمًا بالقلم. يمكنك متابعة نسخة محفوظة وإنشاء نسخة مشفرة مستقلة دون تغيير الأصل أو رفع البيانات للخادم.</p>
   <p className="rounded-lg bg-warning/10 p-3">احفظ التعديل صراحة قبل قفل الأرشيف أو مغادرة التطبيق؛ التعديلات غير المحفوظة تضيع عند القفل التلقائي.</p>
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <p role="status" className="text-xs text-muted-foreground">{dirty?"توجد تغييرات محلية غير محفوظة":"لا توجد تغييرات غير محفوظة"}</p>
+   <button type="button" aria-expanded={showManagement} aria-controls="offline-revision-management" className={button} disabled={busy||drawing||!!revision||!!archiveTarget} onClick={()=>setShowManagement(value=>!value)}>{showManagement?"تركيز على التحرير":"عرض إدارة النسخ"}</button>
+  </div>
+  <div className="flex flex-wrap items-end gap-2 rounded-xl border border-border p-3">
+   <label className="block min-w-0 flex-1 basis-52">كلمة مرور التعديل المحلي<input className={field} type="password" autoComplete="off" maxLength={256} disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>
+   <button type="button" className="min-h-12 rounded-xl bg-primary px-3 font-semibold text-primary-foreground disabled:opacity-40" disabled={!parsed||!dirty||!password||busy||drawing||!withinLimit||rows===null||!!appendText.trim()} onClick={()=>void save()}>{busy?"جارٍ المعالجة…":"حفظ تعديل مشفّر محليًا"}</button>
+  </div>
+  {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="text-destructive">{error}</p>}
+  <div data-offline-editor-layout className={"grid min-w-0 items-start gap-4 "+(showManagement?"@min-[860px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]":"grid-cols-1")}>
+   <div aria-label="أدوات تحرير الدفتر" className="min-w-0 space-y-3">
   {!parsed?<p role="alert">تعذر قراءة الدفتر؛ لم يتم تغيير الأصل.</p>:<>
    {source&&<div className="space-y-2 rounded-xl border border-border p-3"><p role="status">تحرير نسخة محلية محفوظة: {source.draft.title||"بدون عنوان"}</p><p className="text-xs text-muted-foreground">أساس هذه النسخة: {new Date(source.base.updated_at).toLocaleString("ar-SA")} — أي تغيير لاحق على الخادم سيظهر كتعارض جديد عند المقارنة.</p><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(null)}>البدء من الأصل المؤرشف</button></div>}
    <label className="block">عنوان التعديل المحلي<input className={field} maxLength={2000} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
@@ -238,10 +250,9 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
     {draw&&<><OfflineInkPad paper={drawingPage} strokes={strokes} onChange={setStrokes} disabled={busy} onDrawing={setDrawing}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>setDraw(false)}>إنهاء الرسم الإضافي</button></>}
    </>}
    {!withinLimit&&<p role="alert">لا تتسع الصفحات المتبقية لكل الإضافات. قلّل النص أو تراجع عن الرسم قبل الحفظ.</p>}
-   <label className="block">كلمة مرور التعديل المحلي<input className={field} type="password" autoComplete="off" maxLength={256} disabled={busy} value={password} onChange={e=>setPassword(e.target.value)}/></label>
-   <button type="button" className="min-h-12 w-full rounded-xl bg-primary px-3 font-semibold text-primary-foreground disabled:opacity-40" disabled={!dirty||!password||busy||drawing||!withinLimit||rows===null||!!appendText.trim()} onClick={()=>void save()}>{busy?"جارٍ المعالجة…":"حفظ تعديل مشفّر محليًا"}</button>
   </>}
-  {message&&<p role="status">{message}</p>}{error&&<p role="alert" className="text-destructive">{error}</p>}
+   </div>
+   <aside id="offline-revision-management" hidden={!showManagement} className="min-w-0 space-y-3">
   <h3 className="font-semibold">التعديلات المحلية المحفوظة ({rows?.length??"…"})</h3>
   <p className="text-xs text-muted-foreground">كل حفظ ينشئ نسخة مستقلة. افتح نسخة سابقة بكلمة مرورها ثم اختر متابعة تحريرها. تبقى النسخ السابقة والأصل محفوظة. لا توجد مزامنة أو حذف تلقائي.</p>
   <section className="space-y-3 rounded-xl border border-border p-3" aria-label="إدارة النسخ المشفّرة">
@@ -253,8 +264,8 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
     <progress className="w-full" aria-label="سعة النص المشفر المستخدمة" max={OFFLINE_REVISION_LIMITS.encryptedChars} value={usage.chars}/>
     <p>السعة تخص جميع دفاتر هذا الحساب، ولا تمثل المساحة الفعلية على القرص. لا تُحذف النسخ تلقائيًا.</p>
    </div>:<p className="text-xs text-muted-foreground">لم تُقرأ سعة التخزين بعد.</p>}
-   <p className="text-xs">اختر ملفًا مشفّرًا للدفتر نفسه وأدخل كلمة مرور الملف في حقل كلمة مرور التعديل المحلي أعلاه. لا يُرفع الملف إلى الخادم.</p>
-   <label className="block">ملف نسخة مشفّرة<input ref={fileInput} aria-label="ملف نسخة مشفّرة" className={field} type="file" accept=".mfrevision,application/json" disabled={busy||drawing} onChange={e=>{const file=e.target.files?.[0]??null;if(file&&file.size>OFFLINE_REVISION_LIMITS.fileBytes){setImportFile(null);e.target.value="";setError("يتجاوز الملف الحد المسموح للنسخة المشفّرة.");}else{setImportFile(file);setError("");}}}/></label>
+   <p className="text-xs">اختر ملفًا مشفّرًا للدفتر نفسه وأدخل كلمة مرور الملف في حقل كلمة مرور التعديل المحلي أعلى المحرر. لا يُرفع الملف إلى الخادم.</p>
+   <label className="block">ملف نسخة مشفّرة<input ref={fileInput} aria-label="ملف نسخة مشفّرة" className={field+" min-w-0 max-w-full"} type="file" accept=".mfrevision,application/json" disabled={busy||drawing} onChange={e=>{const file=e.target.files?.[0]??null;if(file&&file.size>OFFLINE_REVISION_LIMITS.fileBytes){setImportFile(null);e.target.value="";setError("يتجاوز الملف الحد المسموح للنسخة المشفّرة.");}else{setImportFile(file);setError("");}}}/></label>
    <button type="button" className={button} disabled={busy||drawing||!importFile||!password} onClick={()=>void restoreRevision()}>استعادة ملف نسخة مشفّرة</button>
   </section>
   {rows?.map((row,i)=><div key={row.editId} className="flex flex-wrap gap-2 rounded-lg border border-border p-2">
@@ -267,12 +278,14 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    <h4 className="font-semibold">إزالة النسخة المحلية بعد التحقق من ملفها</h4>
    <p className="text-xs">النسخة المحددة: {new Date(archiveTarget.createdAt).toLocaleString("ar-SA")} · {archiveTarget.editId.slice(0,8)}</p>
    <p className="rounded-lg bg-warning/10 p-3">صدّر النسخة أولًا واحفظ الملف في مكان مستقل وآمن. بعد الإزالة لن تتمكن من فتحها هنا إلا باستيراد الملف مجددًا. فقدان الملف أو كلمة مروره يعني فقدان إمكانية استعادتها. التحقق لا يضمن بقاء الملف مستقبلًا.</p>
-   <label className="block">ملف الأرشفة الخارجي<input ref={archiveInput} aria-label="ملف الأرشفة الخارجي" className={field} type="file" accept=".mfrevision,application/json" disabled={busy} onChange={e=>{const next=e.target.files?.[0]??null;setArchiveConfirmed(false);if(next&&next.size>OFFLINE_REVISION_LIMITS.fileBytes){setArchiveFile(null);e.target.value="";setError("يتجاوز الملف الحد المسموح للنسخة المشفّرة.");}else{setArchiveFile(next);setError("");}}}/></label>
+   <label className="block">ملف الأرشفة الخارجي<input ref={archiveInput} aria-label="ملف الأرشفة الخارجي" className={field+" min-w-0 max-w-full"} type="file" accept=".mfrevision,application/json" disabled={busy} onChange={e=>{const next=e.target.files?.[0]??null;setArchiveConfirmed(false);if(next&&next.size>OFFLINE_REVISION_LIMITS.fileBytes){setArchiveFile(null);e.target.value="";setError("يتجاوز الملف الحد المسموح للنسخة المشفّرة.");}else{setArchiveFile(next);setError("");}}}/></label>
    <p className="text-xs">أدخل كلمة مرور النسخة في حقل كلمة مرور التعديل المحلي أعلاه.</p>
    <label className="flex items-start gap-2"><input type="checkbox" checked={archiveConfirmed} disabled={busy||!archiveFile} onChange={e=>setArchiveConfirmed(e.target.checked)}/>أحتفظ بنسخة خارجية مستقلة وأوافق على إزالة هذه النسخة من الجهاز</label>
    <button type="button" className="min-h-11 rounded-xl border border-destructive px-3 font-medium text-destructive disabled:opacity-40" disabled={busy||!archiveFile||!password||!archiveConfirmed} onClick={()=>void archiveRevision()}>تحقق وأزل النسخة المحلية</button>
    <button type="button" className={button} disabled={busy} onClick={()=>{resetArchive();setPassword("");}}>إلغاء الأرشفة</button>
   </section>}
-  {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><OfflineSyncComparison key={"compare-"+revision.editId} edit={revision} disabled={busy||drawing} onSaved={row=>setRows(previous=>[row,...(previous??[]).filter(item=>item.editId!==row.editId)])}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(revision)}>متابعة تحرير هذه النسخة</button><button type="button" className={button} disabled={busy||drawing} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
+   </aside>
+  </div>
+  {revision&&<div className="min-w-0 space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><OfflineSyncComparison key={"compare-"+revision.editId} edit={revision} disabled={busy||drawing} onSaved={row=>setRows(previous=>[row,...(previous??[]).filter(item=>item.editId!==row.editId)])}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(revision)}>متابعة تحرير هذه النسخة</button><button type="button" className={button} disabled={busy||drawing} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
  </section>;
 }
