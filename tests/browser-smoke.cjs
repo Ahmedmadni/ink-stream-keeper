@@ -197,7 +197,7 @@ const sourceFiles=[{name:"protected-fixture.pdf",mime:"application/pdf",bytes:fi
 const attachmentRows=sourceFiles.map(f=>({id:f.id,user_id:user.id,note_id:notes[0].id,name:f.name,mime_type:f.mime,size_bytes:f.bytes.length,storage_path:f.path,created_at:notes[0].created_at}));
 let failVaultPinWrite = false;
 const vaultPinWrites = [];
-let offlineSyncWrites=0,offlineSyncLoseAck=false;
+let offlineSyncWrites=0,offlineSyncLoseAck=false,offlineSyncReady=false;
 
 (async () => {
   const serverToken = require("node:crypto").randomUUID();
@@ -304,6 +304,11 @@ let offlineSyncWrites=0,offlineSyncLoseAck=false;
         if (table === "profiles") {
           if (req.method() === "PATCH") profile = { ...profile, ...req.postDataJSON() };
           result = profile;
+        }
+        if(table==="memoflow_offline_note_sync_ready_v1"){
+          assert.ok(u.pathname.includes("/rpc/"));
+          if(!offlineSyncReady)return route.fulfill({status:404,json:{code:"PGRST202",message:"fixture migration unavailable"}});
+          return route.fulfill({json:true});
         }
         if(table==="memoflow_offline_note_cas_v1"){
           assert.equal(req.method(),"POST");assert.ok(u.pathname.includes("/rpc/"));
@@ -834,6 +839,9 @@ let offlineSyncWrites=0,offlineSyncLoseAck=false;
     await context.setOffline(false);
     await comparison.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
     await comparison.getByText("النسخة البعيدة تطابق الأصل؛ يمكن التخطيط للمزامنة لاحقًا.",{exact:true}).waitFor({timeout:20000});
+    await comparison.getByText("المزامنة غير متاحة حاليًا؛ لم يتم التحقق من جاهزية الخادم. يمكنك متابعة التحرير المحلي والمقارنة دون رفع البيانات.",{exact:true}).waitFor();
+    assert.equal(await comparison.getByRole("button",{name:"مزامنة هذه النسخة الآن",exact:true}).count(),0);
+    assert.equal(offlineSyncWrites,0);
     await comparison.getByRole("button",{name:"التعديل المحلي",exact:true}).click();
     await comparison.getByRole("heading",{name:"عنوان محلي جديد",exact:true}).waitFor();
     const remoteFixture=notes.find(n=>n.id===archivedNote.id),originalTitle=remoteFixture.title;
@@ -887,7 +895,8 @@ let offlineSyncWrites=0,offlineSyncLoseAck=false;
     await revisionReader.getByText("صفحة 1 من 4",{exact:true}).waitFor();
     assert.equal(await revisionReader.locator('[aria-label="ملصق calculator"]').count(),0);
     assert.equal(await revisionReader.locator('[data-stroke-id="'+archivedStroke+'"]').getAttribute("d"),priorArchivedPath);
-    // Only the explicitly approved saved revision may be uploaded.
+    // Only the explicitly approved saved revision may be uploaded after backend readiness.
+    offlineSyncReady=true;
     await context.setOffline(false);
     await comparison.getByRole("button",{name:"مقارنة مع نسخة الخادم",exact:true}).click();
     const syncButton=comparison.getByRole("button",{name:"مزامنة هذه النسخة الآن",exact:true});
