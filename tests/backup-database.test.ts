@@ -95,6 +95,43 @@ beforeEach(async () => {
 afterAll(async () => {
   await db?.close();
 });
+describe("offline notebook CAS PostgreSQL and RLS",()=>{
+  const sql="SELECT public.memoflow_offline_note_cas_v1($1::uuid,$2::uuid,$3::timestamptz,$4,$5,$6,$7) AS changed";
+  const read=async()=>(await db.query<{title:string;content:string;updated_at:string;favorite:boolean}>(
+    "SELECT title,content,updated_at::text AS updated_at,favorite FROM public.notes WHERE id=$1",[NOTE])).rows[0];
+  const update=async(args:unknown[])=>(await db.query<{changed:boolean}>(sql,args)).rows[0].changed;
+  test("matches exact timestamp and text; preserves unrelated fields and rejects stale replays",async()=>{
+    const original=await read();
+    const args=[ACCOUNT,NOTE,original.updated_at,original.title,original.content,"عنوان جديد","<p>محتوى جديد</p>"];
+    expect(await update([...args.slice(0,3),"wrong title",...args.slice(4)])).toBe(false);
+    expect(await update([...args.slice(0,4),"<p>different</p>",...args.slice(5)])).toBe(false);
+    expect(await update([ACCOUNT,NOTE,"2000-01-01T00:00:00Z",...args.slice(3)])).toBe(false);
+    expect(await read()).toEqual(original);
+    expect(await update(args)).toBe(true);
+    const saved=await read();
+    expect(saved.title).toBe(args[5]);expect(saved.content).toBe(args[6]);expect(saved.favorite).toBe(original.favorite);
+    expect(await update(args)).toBe(false);
+    expect(await read()).toEqual(saved);
+  });
+  test("foreign caller, mismatched owner, anonymous access and no-op cannot change data",async()=>{
+    const original=await read(),args=[ACCOUNT,NOTE,original.updated_at,original.title,original.content,"عنوان جديد","<p>محتوى جديد</p>"];
+    await asUser(OTHER);
+    await expect(update(args)).rejects.toThrow("MF_ACCOUNT_CHANGED");
+    expect(await update([OTHER,...args.slice(1)])).toBe(false);
+    await db.exec("RESET ROLE; SET ROLE anon");
+    await expect(update(args)).rejects.toThrow();
+    await asUser();
+    expect(await update([ACCOUNT,NOTE,original.updated_at,original.title,original.content,original.title,original.content])).toBe(false);
+    expect(await read()).toEqual(original);
+  });
+  test("concurrent changed content cannot be overwritten even with the latest timestamp",async()=>{
+    const original=await read();
+    await db.query("UPDATE public.notes SET content=$1 WHERE id=$2",["<p>تعديل متزامن</p>",NOTE]);
+    const current=await read();
+    expect(await update([ACCOUNT,NOTE,current.updated_at,original.title,original.content,"محلي","<p>نسخة محلية</p>"])).toBe(false);
+    expect(await read()).toEqual(current);
+  });
+});
 describe("backup PostgreSQL transactions and RLS", () => {
   test("vault PIN settings compare-and-swap rejects stale changes and other accounts without touching entries", async () => {
     const sql =
