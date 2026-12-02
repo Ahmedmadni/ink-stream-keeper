@@ -26,7 +26,7 @@ const syncLabels:Record<SyncOutcome,string>={
  unavailable:"تعذر الاتصال قبل الحفظ. النسخة المحلية محفوظة.",
  uncertain:"تعذر تأكيد نتيجة الحفظ. لا تكرر الرفع؛ أعد المقارنة أولًا."
 };
-type Result={plan:OfflineSyncPreflight;remote:OfflineNote|null;checkedAt:string};
+type Result={plan:OfflineSyncPreflight;remote:OfflineNote|null;checkedAt:string;syncReady:boolean};
 const control="min-h-11 rounded-xl bg-secondary px-3 font-medium disabled:opacity-40";
 
 /** Read-only comparison followed by explicit, optional conditional upload.
@@ -72,18 +72,30 @@ export function OfflineSyncComparison({edit,disabled,onSaved}:{edit:OfflineNoteb
    if(!current())return;
    if(verified.error||verified.data.user?.id!==edit.accountId)throw Error("تغير الحساب أثناء المقارنة.");
    const plan=planOfflineNotebookSync(edit,response.data,verified.data.user.id);
-   setResult({plan,remote:plan.status==="foreign"||plan.status==="invalid"?null:response.data,checkedAt:new Date().toISOString()});setView("remote");
+   let syncReady=false;
+   if(plan.status==="ready"){
+    // Missing or unreachable migration is safe: comparison remains available.
+    try{
+     const readiness=await supabase.rpc("memoflow_offline_note_sync_ready_v1").abortSignal(controller.signal);
+     if(!current())return;
+     syncReady=!readiness.error&&readiness.data===true;
+    }catch{if(!current())return;}
+    const afterProbe=await supabase.auth.getUser();
+    if(!current())return;
+    if(afterProbe.error||afterProbe.data.user?.id!==edit.accountId)throw Error("تغير الحساب أثناء التحقق من جاهزية المزامنة.");
+   }
+   setResult({plan,remote:plan.status==="foreign"||plan.status==="invalid"?null:response.data,checkedAt:new Date().toISOString(),syncReady});setView("remote");
   }catch(reason){if(current())setError(reason instanceof Error?reason.message:"تعذر إجراء المقارنة.");}
   finally{if(request.current===controller){request.current=null;setBusy(false);}}
  };
  const synchronize=async()=>{
-  if(disabled||busy||savingResolution||!approved||syncOutcome||syncRequest.current||document.hidden||result?.plan.status!=="ready")return;
+  if(disabled||busy||savingResolution||!approved||syncOutcome||syncRequest.current||document.hidden||result?.plan.status!=="ready"||!result.syncReady)return;
   const controller=new AbortController();syncRequest.current=controller;setSyncing(true);setApproved(false);
   const current=()=>syncRequest.current===controller&&!document.hidden&&!disabledRef.current;
   const outcome=await executeApprovedOfflineSync(edit,result.plan,createOfflineSyncPort(controller.signal,current));
   if(syncRequest.current===controller){syncRequest.current=null;setSyncing(false);setSyncOutcome(outcome);}
  };
- useEffect(()=>{if(disabled&&syncRequest.current)syncRequest.current.abort();},[disabled]);
+ useEffect(()=>{if(disabled){setApproved(false);syncRequest.current?.abort();}},[disabled]);
  const selected=view==="local"?edit.draft:view==="base"?edit.base:result?.remote;
  const resolvedDraft=result?.plan.status==="conflict"&&result.remote?{
   title:titleChoice==="local"?edit.draft.title:result.remote.title,
@@ -128,7 +140,8 @@ export function OfflineSyncComparison({edit,disabled,onSaved}:{edit:OfflineNoteb
    {(result.plan.status==="ready"||result.plan.status==="conflict")&&<dl className="grid grid-cols-2 gap-2"><dt>العنوان</dt><dd>{changes[result.plan.comparison.title]}</dd><dt>محتوى الدفتر</dt><dd>{changes[result.plan.comparison.content]}</dd></dl>}
    <div className="flex flex-wrap gap-2">{(["base","local","remote"] as const).map(item=><button key={item} type="button" className={control} aria-pressed={view===item} disabled={item==="remote"&&!result.remote} onClick={()=>setView(item)}>{item==="base"?"الأصل المؤرشف":item==="local"?"التعديل المحلي":"نسخة الخادم"}</button>)}</div>
    {selected&&<div aria-label="معاينة النسخة المحددة"><h4 className="font-semibold break-words">{selected.title||"بدون عنوان"}</h4><OfflineNotebookReader key={view} content={selected.content}/></div>}
-   {result.plan.status==="ready"&&<div className="space-y-2 rounded-lg border border-border p-3" aria-label="المزامنة اليدوية">
+   {result.plan.status==="ready"&&!result.syncReady&&<p role="status" className="text-sm">المزامنة غير متاحة حاليًا؛ لم يتم التحقق من جاهزية الخادم. يمكنك متابعة التحرير المحلي والمقارنة دون رفع البيانات.</p>}
+   {result.plan.status==="ready"&&result.syncReady&&<div className="space-y-2 rounded-lg border border-border p-3" aria-label="المزامنة اليدوية">
     <h4 className="font-semibold">رفع النسخة المحلية اختياريًا</h4>
     <p className="text-sm">سيُرسل عنوان الدفتر ومحتواه بعد فك التشفير إلى حسابك على الخادم. تبقى النسخ المحلية المشفّرة محفوظة. لا تغلق المحرر أثناء العملية؛ الانقطاع قد يجعل النتيجة غير مؤكدة.</p>
     <label className="flex items-start gap-2"><input type="checkbox" checked={approved} disabled={disabled||syncing||!!syncOutcome} onChange={e=>setApproved(e.target.checked)}/>أوافق على رفع هذه النسخة إلى الخادم</label>
