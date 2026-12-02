@@ -1341,6 +1341,18 @@ export type Database = {
         Args: { recurrence: string; value: string }
         Returns: string
       }
+      memoflow_offline_note_cas_v1: {
+        Args: {
+          expected_account: string
+          expected_note: string
+          expected_updated_at: string
+          expected_title: string
+          expected_content: string
+          next_title: string
+          next_content: string
+        }
+        Returns: boolean
+      }
       memoflow_restore_v1: {
         Args: { expected_account: string; payload: Json }
         Returns: Json
