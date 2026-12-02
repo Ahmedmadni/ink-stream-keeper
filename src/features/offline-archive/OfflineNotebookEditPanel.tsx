@@ -8,6 +8,7 @@ import {saveOfflineNotebookEdit,listOfflineNotebookEdits,openOfflineNotebookEdit
 import type {OfflineNotebookEdit} from "./notebook-edit-crypto";
 import type {OfflineNote} from "./crypto";
 import {OfflineNotebookReader} from "./OfflineNotebookReader";
+import {OfflineSyncComparison} from "./OfflineSyncComparison";
 
 const escape=(text:string)=>text.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 // Only canonical plain paragraphs may be replaced as text. Rich formatting,
@@ -41,8 +42,27 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  const [pageInk,setPageInk]=useState<Record<string,InkStroke[]>>({});
  const editingPage=parsed?.pages.find(page=>page.id===pageId);
  const [pageHtml,setPageHtml]=useState<Record<string,string>>({});
- const [pageStickers,setPageStickers]=useState<Record<string,PageSticker[]>>({});
- const currentStickers=editingPage?(pageStickers[editingPage.id]??editingPage.stickers):[];
+ const [stickerEdits,setStickerEdits]=useState<Record<string,{past:PageSticker[][];present:PageSticker[];future:PageSticker[][]}>>({});
+ const pageStickers=useMemo(()=>Object.fromEntries(Object.entries(stickerEdits).filter(([id,entry])=>JSON.stringify(entry.present)!==JSON.stringify(parsed?.pages.find(page=>page.id===id)?.stickers)).map(([id,entry])=>[id,entry.present])),[stickerEdits,parsed]);
+ const stickerEntry=editingPage?stickerEdits[editingPage.id]:undefined;
+ const currentStickers=editingPage?(stickerEntry?.present??editingPage.stickers):[];
+ const updateStickers=(next:PageSticker[])=>{
+  if(!editingPage)return;
+  setStickerEdits(previous=>{
+   const entry=previous[editingPage.id]??{past:[],present:editingPage.stickers,future:[]};
+   if(JSON.stringify(entry.present)===JSON.stringify(next))return previous;
+   return {...previous,[editingPage.id]:{past:[...entry.past,entry.present].slice(-30),present:next,future:[]}};
+  });
+ };
+ const stepStickers=(direction:"undo"|"redo")=>{
+  if(!editingPage)return;
+  setStickerEdits(previous=>{
+   const entry=previous[editingPage.id];if(!entry)return previous;
+   if(direction==="undo"&&entry.past.length)return {...previous,[editingPage.id]:{past:entry.past.slice(0,-1),present:entry.past[entry.past.length-1],future:[entry.present,...entry.future].slice(0,30)}};
+   if(direction==="redo"&&entry.future.length)return {...previous,[editingPage.id]:{past:[...entry.past,entry.present].slice(-30),present:entry.future[0],future:entry.future.slice(1)}};
+   return previous;
+  });
+ };
  const [appendText,setAppendText]=useState("");
  const currentHtml=editingPage?(pageHtml[editingPage.id]??editingPage.html):"";
  const plainText=editingPage?plainPageText(currentHtml):null;
@@ -74,8 +94,8 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
    if(!original||original.user_id!==accountId||original.updated_at!==note.updated_at||original.content!==note.content||original.title!==note.title)
     throw Error("تغيرت النسخة الأصلية المحلية. افتح الأرشيف مجددًا قبل إنشاء تعديل جديد.");
    if(!active.current||document.hidden)return;
-   if(source&&(source.accountId!==accountId||source.noteId!==note.id||source.base.title!==original.title||source.base.content!==original.content||source.base.updated_at!==original.updated_at))
-    throw Error("تغير أصل التعديل السابق؛ لا يمكن متابعة تحريره بأمان.");
+   if(source&&(source.accountId!==accountId||source.noteId!==note.id))
+    throw Error("هوية النسخة المحلية السابقة غير مطابقة.");
    let content=sourceContent;
    if(extraPages||Object.keys(pageInk).length||Object.keys(pageHtml).length||Object.keys(pageStickers).length){
     if(!withinLimit)throw Error("بلغ الدفتر الحد الأقصى للصفحات.");
@@ -90,11 +110,11 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
     if(strokes.length)pages.push({...make(),strokes});
     content=serializeNotebook({...parsed,pages});
    }
-   const edit:OfflineNotebookEdit={version:1,accountId,noteId:note.id,editId:crypto.randomUUID(),base:{title:note.title,content:note.content,updated_at:note.updated_at},draft:{title,content}};
+   const edit:OfflineNotebookEdit={version:1,accountId,noteId:note.id,editId:crypto.randomUUID(),base:source?.base??{title:note.title,content:note.content,updated_at:note.updated_at},draft:{title,content}};
    const saved=await saveOfflineNotebookEdit(edit,password);
    if(!active.current||document.hidden)return;
    setRows(previous=>[saved,...(previous??[])]);
-   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setPageStickers({});setAppendText("");dirtyRef.current=false;
+   setSource(null);setTitle(note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setStickerEdits({});setAppendText("");dirtyRef.current=false;
    setMessage("حُفظ تعديل محلي مشفّر مستقل. النسخة الأصلية لم تتغير.");
   }catch(reason){if(active.current)setError(reason instanceof Error?reason.message:"تعذر حفظ التعديل المحلي.");}
   finally{saving.current=false;if(active.current){setBusy(false);setPassword("");}}
@@ -110,11 +130,11 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
  };
  const switchSource=(edit:OfflineNotebookEdit|null)=>{
   if(busy||saving.current||drawing)return;
-  if(edit&&(edit.accountId!==accountId||edit.noteId!==note.id||edit.base.title!==note.title||edit.base.content!==note.content||edit.base.updated_at!==note.updated_at)){
-   setError("لا يطابق أصل التعديل النسخة المؤرشفة الحالية. يمكن معاينته فقط.");return;
+  if(edit&&(edit.accountId!==accountId||edit.noteId!==note.id)){
+   setError("هوية التعديل المحلي لا تطابق المذكرة الحالية. يمكن معاينته فقط.");return;
   }
   if(dirty&&!window.confirm("سيتم تجاهل التغييرات غير المحفوظة. متابعة؟"))return;
-  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setPageStickers({});setAppendText("");setRevision(null);setPassword("");setError("");setMessage("");
+  setSource(edit);setTitle(edit?.draft.title??note.title);setText("");setStrokes([]);setDraw(false);setPageId("");setPageInk({});setPageHtml({});setStickerEdits({});setAppendText("");setRevision(null);setPassword("");setError("");setMessage("");
  };
  const close=()=>{if(!busy&&!drawing&&(!dirty||window.confirm("إغلاق المحرر دون حفظ التغييرات الحالية؟")))onClose();};
  return <section aria-label="التحرير المحلي المشفر" className="space-y-3 rounded-2xl border border-border bg-card p-4 text-sm">
@@ -122,7 +142,7 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   <p className="text-muted-foreground">غيّر العنوان أو أضف صفحات نصية ورسمًا بالقلم. يمكنك متابعة نسخة محفوظة وإنشاء نسخة مشفرة مستقلة دون تغيير الأصل أو رفع البيانات للخادم.</p>
   <p className="rounded-lg bg-warning/10 p-3">احفظ التعديل صراحة قبل قفل الأرشيف أو مغادرة التطبيق؛ التعديلات غير المحفوظة تضيع عند القفل التلقائي.</p>
   {!parsed?<p role="alert">تعذر قراءة الدفتر؛ لم يتم تغيير الأصل.</p>:<>
-   {source&&<div className="space-y-2 rounded-xl border border-border p-3"><p role="status">تحرير نسخة محلية محفوظة: {source.draft.title||"بدون عنوان"}</p><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(null)}>البدء من الأصل المؤرشف</button></div>}
+   {source&&<div className="space-y-2 rounded-xl border border-border p-3"><p role="status">تحرير نسخة محلية محفوظة: {source.draft.title||"بدون عنوان"}</p><p className="text-xs text-muted-foreground">أساس هذه النسخة: {new Date(source.base.updated_at).toLocaleString("ar-SA")} — أي تغيير لاحق على الخادم سيظهر كتعارض جديد عند المقارنة.</p><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(null)}>البدء من الأصل المؤرشف</button></div>}
    <label className="block">عنوان التعديل المحلي<input className={field} maxLength={2000} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
    <label className="block">نص صفحة إضافية<textarea className={field} rows={6} maxLength={100000} disabled={busy||parsed.pages.length>=36} value={text} onChange={e=>setText(e.target.value)}/></label>
    <div className="space-y-2 rounded-xl border border-border p-3">
@@ -134,13 +154,10 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
      <label className="block">إضافة نص إلى الصفحة الحالية<textarea className={field} rows={3} maxLength={100000} disabled={busy||drawing} value={appendText} onChange={e=>setAppendText(e.target.value)}/></label>
      <div className="flex gap-2"><button type="button" className={button} disabled={busy||drawing||!appendText.trim()||currentHtml.length+textParagraphs(appendText).length>1000000} onClick={()=>{updatePageHtml(currentHtml+textParagraphs(appendText));setAppendText("");}}>إلحاق النص بالصفحة</button><button type="button" className={button} disabled={busy||drawing||!appendText} onClick={()=>setAppendText("")}>إلغاء النص الإضافي</button></div>
      <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageHtml,editingPage.id)||!!appendText.trim()} onClick={()=>{if(window.confirm("استعادة النص الأصلي لهذه الصفحة؟"))updatePageHtml(editingPage.html);}}>استعادة نص الصفحة الأصلي</button>
-     <OfflineStickerControls key={"stickers-"+editingPage.id} page={editingPage} stickers={currentStickers} disabled={busy||drawing} onChange={next=>setPageStickers(previous=>{
-      const updated={...previous};
-      if(JSON.stringify(next)===JSON.stringify(editingPage.stickers))delete updated[editingPage.id];else updated[editingPage.id]=next;
-      return updated;
-     })}/>
-     <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageStickers,editingPage.id)} onClick={()=>{if(window.confirm("استعادة ملصقات الصفحة الأصلية؟"))setPageStickers(previous=>{const updated={...previous};delete updated[editingPage.id];return updated;});}}>استعادة ملصقات الصفحة الأصلية</button>
-     <OfflineInkPad key={editingPage.id} showArtwork paper={{...editingPage,html:currentHtml,stickers:currentStickers}} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
+     <OfflineStickerControls key={"stickers-"+editingPage.id} page={editingPage} stickers={currentStickers} disabled={busy||drawing} onChange={updateStickers}/>
+     <button type="button" className={button} disabled={busy||drawing||!Object.hasOwn(pageStickers,editingPage.id)} onClick={()=>{if(window.confirm("استعادة ملصقات الصفحة الأصلية؟"))updateStickers(editingPage.stickers);}}>استعادة ملصقات الصفحة الأصلية</button>
+     <div className="flex flex-wrap gap-2" aria-label="سجل تعديل الملصقات"><button type="button" className={button} disabled={busy||drawing||!stickerEntry?.past.length} onClick={()=>stepStickers("undo")}>تراجع عن الملصقات</button><button type="button" className={button} disabled={busy||drawing||!stickerEntry?.future.length} onClick={()=>stepStickers("redo")}>إعادة تعديل الملصقات</button><p className="text-xs text-muted-foreground">سجل مستقل لكل صفحة، يحتفظ بآخر 30 خطوة أثناء جلسة التحرير.</p></div>
+     <OfflineInkPad key={editingPage.id} showArtwork onStickerChange={updateStickers} paper={{...editingPage,html:currentHtml,stickers:currentStickers}} strokes={pageInk[editingPage.id]??editingPage.strokes} disabled={busy} onDrawing={setDrawing} onChange={next=>setPageInk(previous=>{
       const updated={...previous};
       if(JSON.stringify(next)===JSON.stringify(editingPage.strokes))delete updated[editingPage.id];else updated[editingPage.id]=next;
       return updated;
@@ -161,6 +178,6 @@ export function OfflineNotebookEditPanel({note,accountId,onClose}:{note:OfflineN
   <h3 className="font-semibold">التعديلات المحلية المحفوظة ({rows?.length??"…"})</h3>
   <p className="text-xs text-muted-foreground">كل حفظ ينشئ نسخة مستقلة. افتح نسخة سابقة بكلمة مرورها ثم اختر متابعة تحريرها. تبقى النسخ السابقة والأصل محفوظة. لا توجد مزامنة أو حذف تلقائي.</p>
   {rows?.map((row,i)=><button key={row.editId} type="button" className={button+" w-full text-start"} disabled={busy||drawing||!password} onClick={()=>void read(row)}>فتح التعديل المحلي {i+1} · {new Date(row.createdAt).toLocaleString("ar-SA")}</button>)}
-  {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(revision)}>متابعة تحرير هذه النسخة</button><button type="button" className={button} disabled={busy||drawing} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
+  {revision&&<div className="space-y-2 rounded-xl border border-border p-2"><h3 className="font-semibold">{revision.draft.title||"بدون عنوان"}</h3><OfflineNotebookReader key={revision.editId} content={revision.draft.content}/><OfflineSyncComparison key={"compare-"+revision.editId} edit={revision} disabled={busy||drawing} onSaved={row=>setRows(previous=>[row,...(previous??[]).filter(item=>item.editId!==row.editId)])}/><button type="button" className={button} disabled={busy||drawing} onClick={()=>switchSource(revision)}>متابعة تحرير هذه النسخة</button><button type="button" className={button} disabled={busy||drawing} onClick={()=>setRevision(null)}>إغلاق معاينة التعديل</button></div>}
  </section>;
 }

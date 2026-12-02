@@ -9,8 +9,8 @@ import {eraseInkSegments,visibleInkBounds} from "@/features/notebook/ink-segment
 import {transformInk} from "@/features/notebook/ink-transform";
 import type {InkStroke,NotebookPage,PageSticker} from "@/features/notebook/model";
 
-type Props={paper:NotebookPage;strokes:InkStroke[];onChange:(strokes:InkStroke[])=>void;disabled:boolean;onDrawing:(drawing:boolean)=>void;showArtwork?:boolean};
-type Gesture={pointerId:number;kind:"draw";stroke:InkStroke}|{pointerId:number;kind:"erase";last:Point;preview:InkStroke[];radius:number;mode:"segment"|"stroke";failed:boolean}|{pointerId:number;kind:"move";source:InkStroke[];ids:Set<string>;start:Point;preview:InkStroke[];moved:boolean;toggleOff:string|null;radius:number};
+type Props={paper:NotebookPage;strokes:InkStroke[];onChange:(strokes:InkStroke[])=>void;disabled:boolean;onDrawing:(drawing:boolean)=>void;showArtwork?:boolean;onStickerChange?:(next:PageSticker[])=>void};
+type Gesture={pointerId:number;kind:"draw";stroke:InkStroke}|{pointerId:number;kind:"erase";last:Point;preview:InkStroke[];radius:number;mode:"segment"|"stroke";failed:boolean}|{pointerId:number;kind:"move";source:InkStroke[];ids:Set<string>;start:Point;preview:InkStroke[];moved:boolean;toggleOff:string|null;radius:number}|{pointerId:number;kind:"sticker";source:PageSticker[];sticker:PageSticker;start:Point;preview:PageSticker[]};
 const control="min-h-11 rounded-lg border border-border bg-background px-3 disabled:opacity-40";
 const EMPTY_STICKERS:PageSticker[]=[];
 const marks=(strokes:InkStroke[])=>({strokes,stickers:EMPTY_STICKERS});
@@ -21,11 +21,12 @@ function capture(event:PointerEvent,rect:DOMRect):CaptureSample{
 }
 /** New-page drawing only. No network or plaintext persistence. One complete
  * gesture is one bounded history entry; cancelled erasures never commit. */
-export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArtwork=false}:Props){
- const [tool,setTool]=useState<InkStroke["tool"]|"eraser"|"select">("pen"),[color,setColor]=useState("#293648"),[width,setWidth]=useState(4);
+export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArtwork=false,onStickerChange}:Props){
+ const [tool,setTool]=useState<InkStroke["tool"]|"eraser"|"select"|"sticker">("pen"),[color,setColor]=useState("#293648"),[width,setWidth]=useState(4);
  const [eraser,setEraser]=useState<"segment"|"stroke">("segment"),[eraserWidth,setEraserWidth]=useState(20);
  const [live,setLive]=useState<InkStroke|null>(null),[warning,setWarning]=useState("");
  const [preview,setPreview]=useState<InkStroke[]|null>(null),[drawing,setDrawing]=useState(false);
+ const [stickerPreview,setStickerPreview]=useState<PageSticker[]|null>(null);
  const [multiple,setMultiple]=useState(false);
  const [selection,setSelection]=useState<Set<string>>(()=>new Set());
  const selectedIds=new Set(strokes.filter(stroke=>selection.has(stroke.id)).map(stroke=>stroke.id));
@@ -48,7 +49,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
   return()=>{observer?.disconnect();window.removeEventListener("resize",measure);};
  },[]);
  const cancel=()=>{
-  const current=gesture.current;gesture.current=null;setLive(null);setPreview(null);setDrawing(false);onDrawing(false);
+  const current=gesture.current;gesture.current=null;setLive(null);setPreview(null);setStickerPreview(null);setDrawing(false);onDrawing(false);
   if(current&&svg.current?.hasPointerCapture(current.pointerId))svg.current.releasePointerCapture(current.pointerId);
  };
  useEffect(()=>{
@@ -125,6 +126,19 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
   const sample=capture(e.nativeEvent,rect);
   if(!sample.point.every(Number.isFinite)||!Number.isSafeInteger(sample.time))return;
   e.preventDefault();
+  if(tool==="sticker"){
+   if(!onStickerChange)return;
+   const [x,y]=sample.point;
+   const hit=[...paper.stickers].reverse().find(sticker=>{
+    const dx=x/1000-sticker.x,dy=(y/1000-sticker.y)*layout.aspect;
+    const angle=(sticker.rotation??0)*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle);
+    return Math.abs(dx*c+dy*s)<=sticker.scale/2&&Math.abs(-dx*s+dy*c)<=sticker.scale/2;
+   });
+   if(!hit)return;
+   try{e.currentTarget.setPointerCapture(e.pointerId);}catch{return;}
+   gesture.current={pointerId:e.pointerId,kind:"sticker",source:paper.stickers,sticker:hit,start:sample.point,preview:paper.stickers};
+   setDrawing(true);onDrawing(true);return;
+  }
   if(tool==="select"){
    const radius=Math.min(70,Math.max(3,1000*10/rect.width));
    const hit=[...strokes].reverse().find(stroke=>hitStroke(stroke,sample.point,sample.point,radius,layout.aspect));
@@ -155,6 +169,18 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    for(const event of events)erase(current,capture(event,rect).point);
    return;
   }
+  if(current.kind==="sticker"){
+   const point=capture(native,rect).point;
+   if(!point.every(Number.isFinite))return;
+   const dx=(point[0]-current.start[0])/1000,dy=(point[1]-current.start[1])/1000;
+   if(dx===0&&dy===0){current.preview=current.source;setStickerPreview(null);return;}
+   const sticker=current.sticker,angle=(sticker.rotation??0)*Math.PI/180;
+   const half=sticker.scale*(Math.abs(Math.cos(angle))+Math.abs(Math.sin(angle)))/2;
+   const x=Math.max(half,Math.min(1-half,sticker.x+dx));
+   const y=Math.max(half/layout.aspect,Math.min(1-half/layout.aspect,sticker.y+dy));
+   current.preview=x===sticker.x&&y===sticker.y?current.source:current.source.map(item=>item.id===sticker.id?{...item,x,y}:item);
+   setStickerPreview(current.preview);return;
+  }
   if(current.kind==="move"){
    const point=capture(native,rect).point;
    const dx=point[0]-current.start[0],dy=point[1]-current.start[1];
@@ -177,6 +203,9 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
   if(gesture.current?.pointerId!==e.pointerId)return;
   append(e);const current=gesture.current!;cancel();
   if(current.kind==="draw")commit([...strokes,current.stroke]);
+  else if(current.kind==="sticker"){
+   if(current.source===paper.stickers&&current.preview!==current.source)onStickerChange?.(current.preview);
+  }
   else if(current.kind==="move"){
    if(current.source!==strokes)return;
    if(current.moved)commit(current.preview);
@@ -190,7 +219,8 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    <button type="button" className={control} aria-pressed={tool==="highlighter"} disabled={blocked} onClick={()=>{setTool("highlighter");setWidth(16);setColor("#f2c94c");}}>تمييز محلي</button>
    <button type="button" className={control} aria-pressed={tool==="eraser"} disabled={blocked} onClick={()=>setTool("eraser")}>ممحاة محلية</button>
    <button type="button" className={control} aria-pressed={tool==="select"} disabled={blocked} onClick={()=>{setTool("select");setWarning("");}}>تحديد محلي</button>
-   {tool==="select"?<>
+   {onStickerChange&&<button type="button" className={control} aria-pressed={tool==="sticker"} disabled={blocked} onClick={()=>{setTool("sticker");setWarning("");}}>سحب الملصقات محليًا</button>}
+   {tool==="sticker"?<p className="w-full text-xs text-muted-foreground">اسحب الملصق مباشرة داخل الورقة. لا يتغير الحبر، وتلغى الحركة عند انقطاع اللمس.</p>:tool==="select"?<>
     <label className="flex items-center gap-2 min-h-11"><input type="checkbox" checked={multiple} disabled={blocked} onChange={e=>{setMultiple(e.target.checked);if(!e.target.checked)setSelection(selected?new Set([selected.id]):new Set());}}/>تحديد متعدد</label>
     {multiple?<div className="w-full space-y-2">
       <div className="flex flex-wrap items-center gap-2"><button type="button" className={control} disabled={blocked||!strokes.length} onClick={()=>setSelection(new Set(strokes.map(stroke=>stroke.id)))}>تحديد الكل محليًا</button><button type="button" className={control} disabled={blocked||!selectedIds.size} onClick={()=>setSelection(new Set())}>إلغاء التحديد المحلي</button><span role="status">المحدد: {selectedIds.size}</span></div>
@@ -208,12 +238,12 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
     <label>اللون <input aria-label="لون القلم المحلي" type="color" value={color} disabled={blocked} onChange={e=>setColor(e.target.value)}/></label>
     <label>السُمك {width}<input className="block" aria-label="سمك القلم المحلي" type="range" min={tool==="pen"?1:4} max={tool==="pen"?10:40} value={width} disabled={blocked} onChange={e=>setWidth(Number(e.target.value))}/></label>
    </>}
-   <button type="button" className={control} disabled={blocked||!history.current.canUndo(paper.id)} onClick={undo}>تراجع محلي</button>
-   <button type="button" className={control} disabled={blocked||!history.current.canRedo(paper.id)} onClick={redo}>إعادة محلية</button>
+   <button type="button" className={control} disabled={blocked||tool==="sticker"||!history.current.canUndo(paper.id)} onClick={undo}>تراجع محلي</button>
+   <button type="button" className={control} disabled={blocked||tool==="sticker"||!history.current.canRedo(paper.id)} onClick={redo}>إعادة محلية</button>
   </div>
   <div ref={sheet} className="relative mx-auto w-full max-w-xl overflow-hidden rounded-xl border border-border" style={{...paperStyle(paper),aspectRatio:layout.width+"/"+layout.height}}>
    {showArtwork?<div className="pointer-events-none absolute inset-0 select-none overflow-hidden" aria-label="محتوى الصفحة المحفوظ للمعاينة" inert>
-     {sheetWidth>0&&<div className="absolute left-0 top-0 origin-top-left" style={{transform:"scale("+sheetWidth/layout.width+")"}}><PageArtwork page={{...paper,strokes:[]}} remoteImages={false} allowLinks={false}/></div>}
+     {sheetWidth>0&&<div className="absolute left-0 top-0 origin-top-left" style={{transform:"scale("+sheetWidth/layout.width+")"}}><PageArtwork page={{...paper,strokes:[],stickers:stickerPreview??paper.stickers}} remoteImages={false} allowLinks={false}/></div>}
    </div>:<div className="pointer-events-none absolute inset-0"><PaperGuides page={paper} preview/></div>}
    <svg ref={svg} role="img" aria-label="مساحة الرسم المحلي" viewBox={"0 0 1000 "+1000*layout.aspect} preserveAspectRatio="none" className="absolute inset-0 size-full touch-none select-none"
     onPointerDown={start} onPointerMove={append} onPointerUp={finish} onPointerCancel={e=>{if(gesture.current?.pointerId===e.pointerId)cancel();}} onLostPointerCapture={e=>{if(gesture.current?.pointerId===e.pointerId)cancel();}}>
