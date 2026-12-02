@@ -96,6 +96,16 @@ afterAll(async () => {
   await db?.close();
 });
 describe("offline notebook CAS PostgreSQL and RLS",()=>{
+  test("readiness requires authenticated caller and installed executable CAS RPC",async()=>{
+    const readiness=async()=>(await db.query<{ready:boolean}>("SELECT public.memoflow_offline_note_sync_ready_v1() AS ready")).rows[0].ready;
+    const before=await db.query("SELECT * FROM public.notes WHERE id=$1",[NOTE]);
+    expect(await readiness()).toBe(true);
+    await asUser(OTHER);expect(await readiness()).toBe(true);
+    await db.exec("RESET ROLE; SET ROLE anon");
+    await expect(readiness()).rejects.toThrow();
+    await asUser();
+    expect((await db.query("SELECT * FROM public.notes WHERE id=$1",[NOTE])).rows).toEqual(before.rows);
+  });
   const sql="SELECT public.memoflow_offline_note_cas_v1($1::uuid,$2::uuid,$3::timestamptz,$4,$5,$6,$7) AS changed";
   const read=async()=>(await db.query<{title:string;content:string;updated_at:string;favorite:boolean}>(
     "SELECT title,content,updated_at::text AS updated_at,favorite FROM public.notes WHERE id=$1",[NOTE])).rows[0];
