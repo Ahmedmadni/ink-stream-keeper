@@ -3,6 +3,7 @@ import {Pen,Highlighter,Eraser,MousePointer2,Sticker,Undo2,Redo2} from "lucide-r
 import {appendInkSamples,type CaptureSample} from "@/features/notebook/ink-capture";
 import {LiveInkMark,SavedInkLayer} from "@/features/notebook/InkMark";
 import {stabilizePen} from "@/features/notebook/pen-stabilizer";
+import {defaultPenPreferences,loadPenPreferences,savePenPreferences,clearPenPreferences} from "./pen-preferences";
 import {pageLayout,paperStyle} from "@/features/notebook/page-layout";
 import {PaperGuides} from "@/features/notebook/PaperGuides";
 import {PageArtwork} from "@/features/notebook/PageArtwork";
@@ -26,14 +27,18 @@ function capture(event:PointerEvent,rect:DOMRect):CaptureSample{
  * gesture is one bounded history entry; cancelled erasures never commit. */
 export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArtwork=false,onStickerChange}:Props){
  const [tool,setTool]=useState<InkStroke["tool"]|"eraser"|"select"|"sticker">("pen");
- const [presets,setPresets]=useState({pen:{color:"#293648",width:4},highlighter:{color:"#f2c94c",width:16}});
+ const [initial]=useState(()=>{try{return loadPenPreferences(window.localStorage);}catch{return defaultPenPreferences();}});
+ const [presets,setPresets]=useState({pen:initial.pen,highlighter:initial.highlighter});
  const [penOnly,setPenOnly]=useState(false);
- const [strength,setStrength]=useState(0),[pressureResponse,setPressureResponse]=useState(1);
+ const [strength,setStrength]=useState(initial.strength),[pressureResponse,setPressureResponse]=useState(initial.pressureResponse);
  const presetKey=tool==="highlighter"?"highlighter":"pen";
  const {color,width}=presets[presetKey];
  const setColor=(value:string)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],color:value}}));
  const setWidth=(value:number)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],width:value}}));
- const [eraser,setEraser]=useState<"segment"|"stroke">("segment"),[eraserWidth,setEraserWidth]=useState(20);
+ const [eraser,setEraser]=useState<"segment"|"stroke">(initial.eraser),[eraserWidth,setEraserWidth]=useState(initial.eraserWidth);
+ const [preferenceStatus,setPreferenceStatus]=useState("");
+ const savePreferences=()=>{try{savePenPreferences(window.localStorage,{version:1,...presets,strength,pressureResponse,eraser,eraserWidth});setPreferenceStatus("حُفظت إعدادات الأدوات على هذا الجهاز.");}catch{setPreferenceStatus("تعذر حفظ إعدادات الأدوات على هذا الجهاز.");}};
+ const resetPreferences=()=>{try{clearPenPreferences(window.localStorage);const value=defaultPenPreferences();setPresets({pen:value.pen,highlighter:value.highlighter});setStrength(value.strength);setPressureResponse(value.pressureResponse);setEraser(value.eraser);setEraserWidth(value.eraserWidth);setPenOnly(false);setPreferenceStatus("استُعيدت الإعدادات الافتراضية للأدوات.");}catch{setPreferenceStatus("تعذر مسح الإعدادات المحفوظة على هذا الجهاز.");}};
  const [live,setLive]=useState<InkStroke|null>(null),[warning,setWarning]=useState("");
  const [preview,setPreview]=useState<InkStroke[]|null>(null),[drawing,setDrawing]=useState(false);
  const [stickerPreview,setStickerPreview]=useState<PageSticker[]|null>(null);
@@ -240,6 +245,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    </div>
    <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={penOnly} disabled={blocked} onChange={e=>setPenOnly(e.target.checked)}/>استخدام القلم الإلكتروني فقط</label>
    {penOnly&&<p className="text-xs text-muted-foreground">تُرفض اللمسات والفأرة على سطح الرسم؛ ألغِ الخيار للعودة للرسم بالإصبع أو الفأرة.</p>}
+   <div className="flex flex-wrap items-center gap-2"><button type="button" className={control} disabled={blocked} onClick={savePreferences}>حفظ إعدادات الأدوات محليًا</button><button type="button" className={control} disabled={blocked} onClick={resetPreferences}>استعادة إعدادات الأدوات الافتراضية</button>{preferenceStatus&&<p role="status" className="w-full text-xs">{preferenceStatus}</p>}<p className="w-full text-xs text-muted-foreground">تُحفظ إعدادات اللون والسُمك والتثبيت والضغط والممحاة فقط على الجهاز. لا تُحفظ الكتابة أو بيانات الحساب ضمن الإعدادات، ولا يُفعّل وضع القلم فقط تلقائيًا.</p></div>
    <div aria-label="إعدادات الأداة الحالية" className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
    {tool==="sticker"?<p className="w-full text-xs text-muted-foreground">اسحب الملصق مباشرة داخل الورقة. لا يتغير الحبر، وتلغى الحركة عند انقطاع اللمس.</p>:tool==="select"?<>
     <label className="flex items-center gap-2 min-h-11"><input type="checkbox" checked={multiple} disabled={blocked} onChange={e=>{setMultiple(e.target.checked);if(!e.target.checked)setSelection(selected?new Set([selected.id]):new Set());}}/>تحديد متعدد</label>
