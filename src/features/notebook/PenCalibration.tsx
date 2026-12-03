@@ -24,7 +24,7 @@ export function PenCalibration({response,width,disabled,onResponse}:Props){
   setSamples(previous=>appendPressureSamples(previous,batch.length?batch:[native]));
  };
  const stats=pressureStats(samples);
- return <section aria-label="معايرة ضغط القلم" className="space-y-3 rounded-lg border border-border p-3">
+ return <section aria-label="معاينة استجابة القلم" className="space-y-3 rounded-lg border border-border p-3">
   <h4 className="font-semibold">اختبار ضغط القلم الإلكتروني</h4>
   <p className="text-xs text-muted-foreground">اضغط بالقلم بخفة ثم بقوة متدرجة على منطقة الاختبار. تُقاس قيم الضغط التي يرسلها الجهاز فقط؛ لا تُحفظ عينات الاختبار ولا تُرسل للخادم.</p>
   <div ref={surface} role="region" aria-label="سطح اختبار ضغط القلم" className="flex min-h-24 touch-none select-none items-center justify-center rounded-xl border border-dashed border-border bg-secondary/40 p-3 text-center text-xs"
@@ -49,7 +49,7 @@ export function PenCalibration({response,width,disabled,onResponse}:Props){
   <label className="block text-xs">استجابة الاختبار {candidate.toFixed(1)}<input aria-label="استجابة ضغط الاختبار" className="block w-full" type="range" min={.5} max={1.5} step={.1} value={candidate} disabled={disabled||active} onChange={e=>setCandidate(Number(e.target.value))}/></label>
   <div aria-label="معاينة درجات الضغط" className="space-y-1">{[.1,.5,.9].map(p=><div key={p} className="flex items-center gap-2 text-xs"><span className="w-10">{p*100}%</span><svg aria-hidden="true" viewBox="0 0 160 18" className="h-5 flex-1"><path d="M8 9 H152" stroke="currentColor" strokeLinecap="round" strokeWidth={width*pressureWidthFactor(p,candidate)}/></svg></div>)}</div>
   <div className="flex flex-wrap gap-2">
-   <button type="button" disabled={disabled||active||candidate===response} className="min-h-11 rounded-lg border border-border px-3 disabled:opacity-40" onClick={()=>onResponse(candidate)}>اعتماد الاستجابة للقلم</button>
+   <button type="button" disabled={disabled||active||candidate===response} className="min-h-11 rounded-lg border border-border px-3 disabled:opacity-40" onClick={()=>onResponse(candidate)}>اعتماد استجابة الاختبار للقلم</button>
    <button type="button" disabled={disabled||active||!samples.length} className="min-h-11 rounded-lg border border-border px-3 disabled:opacity-40" onClick={clear}>مسح عينات الاختبار</button>
   </div>
   <p className="text-xs text-muted-foreground">هذه معايرة لاستجابة سُمك الحبر داخل MemoFlow فقط؛ لا تغيّر معايرة نظام Android أو موضع سن القلم. لا تثبت دقة الجهاز دون اختبار فعلي.</p>
