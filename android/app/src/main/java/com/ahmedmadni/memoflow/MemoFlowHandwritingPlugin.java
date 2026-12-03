@@ -53,9 +53,7 @@ public final class MemoFlowHandwritingPlugin extends Plugin {
         downloading = true;
         try {
             boolean wifiOnly = call.getBoolean("wifiOnly", true);
-            DownloadConditions.Builder conditions = new DownloadConditions.Builder();
-            if (wifiOnly) conditions.requireWifi();
-            RemoteModelManager.getInstance().download(model(), conditions.build())
+            RemoteModelManager.getInstance().download(model(), HandwritingDownloadPolicy.create(wifiOnly))
                 .addOnSuccessListener(unused -> { downloading = false; call.resolve(); })
                 .addOnFailureListener(error -> { downloading = false; call.reject("تعذر تنزيل نموذج العربية. تحقق من الإنترنت والمساحة وأعد المحاولة.", "MODEL_DOWNLOAD"); });
         } catch (Exception error) { downloading = false; call.reject("نموذج العربية غير متاح.", "MODEL_UNAVAILABLE"); }
