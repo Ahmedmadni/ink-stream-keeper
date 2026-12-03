@@ -104,7 +104,7 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
         </label>}
         <a href="https://developers.google.com/ml-kit/terms" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline">شروط ML Kit والخصوصية</a>
         {status==="ready"&&<label className="block space-y-1 text-sm">السياق السابق · اختياري
-          <input type="text" dir="rtl" lang="ar" maxLength={20} value={preContext} disabled={busy} onChange={e=>setPreContext(e.target.value)} placeholder="آخر كلمات سبقت الكتابة" className="min-h-11 w-full rounded-xl border border-border bg-background px-3"/>
+          <input type="text" dir="rtl" lang="ar" maxLength={40} value={preContext} disabled={busy} onChange={e=>setPreContext(e.target.value)} placeholder="آخر كلمات سبقت الكتابة" className="min-h-11 w-full rounded-xl border border-border bg-background px-3"/>
           <span className="block text-xs text-muted-foreground">أدخل حتى 20 حرفًا من النص الذي يسبق الجزء المكتوب مباشرة. يساعد السياق في تمييز الكلمات والمسافات؛ لا يُحفظ ضمن المذكرة أو الإعدادات.</span>
         </label>}
         <button type="button" disabled={busy || (status === "ready" && !source.input)} onClick={() => void run(status === "missing")}
