@@ -1,6 +1,9 @@
 package com.ahmedmadni.memoflow;
 import org.junit.Test;
+import com.google.mlkit.vision.digitalink.recognition.RecognitionContext;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 public class HandwritingInputTest {
     @Test public void acceptsLegacyAndTimedInkWithoutInventingTimes() {
@@ -16,6 +19,18 @@ public class HandwritingInputTest {
         HandwritingInput.validatePreContext("😀".repeat(20));
         assertThrows(IllegalArgumentException.class, () -> HandwritingInput.validatePreContext("ع".repeat(21)));
         assertThrows(IllegalArgumentException.class, () -> HandwritingInput.validatePreContext("نص\nجديد"));
+    }
+    @Test public void buildsRecognitionContextWithExactArabicPreContextAndSpaces() {
+        RecognitionContext context = HandwritingInput.recognitionContext("الربح السابق ", 300f, 42f);
+        assertEquals("الربح السابق ", context.getPreContext());
+        assertEquals(300f, context.getWritingArea().getWidth(), .001f);
+        assertEquals(42f, context.getWritingArea().getHeight(), .001f);
+    }
+    @Test public void omitsEmptyPreContextAndRejectsInvalidWritingArea() {
+        assertNull(HandwritingInput.recognitionContext("", 100f, 40f).getPreContext());
+        assertNull(HandwritingInput.recognitionContext(null, 100f, 40f).getPreContext());
+        assertThrows(IllegalArgumentException.class, () -> HandwritingInput.recognitionContext("نص", Float.NaN, 40f));
+        assertThrows(IllegalArgumentException.class, () -> HandwritingInput.recognitionContext("نص", 100f, 0f));
     }
     @Test public void refusesCorruptCoordinatesAndTiming() {
         double[][][] points = {{{1, 2}, {3, 4}}};
