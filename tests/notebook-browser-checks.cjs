@@ -66,6 +66,7 @@ async function checkInk(page) {
   await calibrationCdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: padX + 24, y: padY + 8, button: "left", pointerType: "pen" });
   await calibrationCdp.detach();
   assert.ok(Number(await page.getByTestId("pen-pressure-count").textContent()) >= 5, "calibration records changing pen pressure");
+  await page.getByText("تم رصد تغير في ضغط القلم. يمكنك الآن ضبط منحنى السُمك ومقارنة المعاينة.", { exact: true }).waitFor();
   await page.getByRole("checkbox", { name: "حساسية ضغط القلم" }).uncheck();
   const calibrationResponse = page.getByRole("slider", { name: "استجابة ضغط الاختبار" });
   await calibrationResponse.focus();
