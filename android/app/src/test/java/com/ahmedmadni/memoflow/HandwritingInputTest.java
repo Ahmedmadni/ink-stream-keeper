@@ -15,7 +15,7 @@ public class HandwritingInputTest {
         HandwritingInput.validatePreContext("ع".repeat(20));
         HandwritingInput.validatePreContext("😀".repeat(20));
         assertThrows(IllegalArgumentException.class, () -> HandwritingInput.validatePreContext("ع".repeat(21)));
-        assertThrows(IllegalArgumentException.class, () -> HandwritingInput.validatePreContext("نص\\nجديد"));
+        assertThrows(IllegalArgumentException.class, () -> HandwritingInput.validatePreContext("نص\nجديد"));
     }
     @Test public void refusesCorruptCoordinatesAndTiming() {
         double[][][] points = {{{1, 2}, {3, 4}}};
