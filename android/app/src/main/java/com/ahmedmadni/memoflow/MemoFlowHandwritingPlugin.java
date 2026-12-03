@@ -106,7 +106,6 @@ public final class MemoFlowHandwritingPlugin extends Plugin {
             double lineHeight = call.getDouble("lineHeight", 50d);
             HandwritingInput.validate(points, times, aspect, lineHeight);
             String preContext = call.getString("preContext");
-            HandwritingInput.validatePreContext(preContext);
             double minX = 1000, minY = 1000, maxX = 0;
             for (double[][] stroke : points) for (double[] xy : stroke) {
                 minX = Math.min(minX, xy[0]); minY = Math.min(minY, xy[1]); maxX = Math.max(maxX, xy[0]);
@@ -120,10 +119,8 @@ public final class MemoFlowHandwritingPlugin extends Plugin {
                 }
                 ink.addStroke(stroke.build());
             }
-            RecognitionContext.Builder contextBuilder = RecognitionContext.builder()
-                .setWritingArea(new WritingArea((float) Math.max(1, maxX - minX), (float) lineHeight));
-            if (preContext != null && !preContext.isEmpty()) contextBuilder.setPreContext(preContext);
-            RecognitionContext context = contextBuilder.build();
+            RecognitionContext context = HandwritingInput.recognitionContext(
+                preContext, (float) Math.max(1, maxX - minX), (float) lineHeight);
             DigitalInkRecognitionModel arabic = model();
             long token = generation.get(), lockEpoch = MemoFlowAppLockPlugin.captureSessionEpoch();
             activeCall = call;
