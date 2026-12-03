@@ -5,7 +5,7 @@ import type { recognitionInput } from "@/features/notebook/handwriting";
 type Input = ReturnType<typeof recognitionInput>;
 type Status = { supported: boolean; ready: boolean; language?: "ar"; experimental?: boolean };
 type Plugin = {
-  getStatus(): Promise<Status>; downloadModel(): Promise<void>; deleteModel(): Promise<void>;
+  getStatus(): Promise<Status>; downloadModel(options?: {wifiOnly?: boolean}): Promise<void>; deleteModel(): Promise<void>;
   recognize(input: Input): Promise<{ candidates: string[]; language: "ar" }>;
   cancel(): Promise<void>;
 };
@@ -27,7 +27,7 @@ export const handwriting = {
     if (!available()) return { supported: false, ready: false };
     return deadline(plugin.getStatus(), 15000, "لم يستجب محرك التعرف. أغلق التجربة وافتحها مجددًا.");
   },
-  async download() { if (!available()) throw new Error("التعرف المحلي متاح في نسخة أندرويد التي تتضمن المحرك فقط."); await plugin.downloadModel(); },
+  async download(options: {wifiOnly?: boolean} = {wifiOnly:true}) { if (!available()) throw new Error("التعرف المحلي متاح في نسخة أندرويد التي تتضمن المحرك فقط."); await plugin.downloadModel({wifiOnly:options.wifiOnly!==false}); },
   async remove() { if (available()) await plugin.deleteModel(); },
   async recognize(input: Input) {
     if (!available()) throw new Error("محرك التعرف المحلي غير متاح في هذه النسخة.");

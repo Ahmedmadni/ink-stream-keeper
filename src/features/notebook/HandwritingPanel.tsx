@@ -23,6 +23,7 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
   const [font, setFont] = useState<"ruqaa" | "ibm">("ruqaa");
   const [format,setFormat]=useState(()=>recognitionPageFormat(page));
   const [showPreview,setShowPreview]=useState(false);
+  const [wifiOnly,setWifiOnly]=useState(true);
   const epoch = useRef(0);
   const [source] = useState(() => {
     try { const input=recognitionInput(page,selection);return {input,preview:recognitionPreview(input),error:""}; }
@@ -43,13 +44,14 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
   async function run(download: boolean) {
     if(running.current)return;
     if(!download&&hasReviewedEdits(text,selectedCandidate)&&!window.confirm("إعادة التعرف ستستبدل النص الذي عدّلته. هل تريد المتابعة؟"))return;
+    if(download&&!wifiOnly&&!window.confirm("سيُسمح بتنزيل نموذج التعرف عبر بيانات الجوال، وقد يستهلك ذلك بيانات إضافية. هل تريد المتابعة؟"))return;
     running.current=true;
     const ticket = ++epoch.current;
     setOperation(download?"download":"recognize");setBusy(true); setError("");
     if(!download){setCandidates([]);setText("");setSelectedCandidate(null);}
     try {
       const { handwriting } = await import("@/services/handwriting");
-      if (download) { await handwriting.download();const current=await handwriting.status();if(ticket===epoch.current){if(!current.supported||!current.ready)throw Error("لم يكتمل تنزيل نموذج العربية. أعد المحاولة.");setStatus("ready");} }
+      if (download) { await handwriting.download({wifiOnly});const current=await handwriting.status();if(ticket===epoch.current){if(!current.supported||!current.ready)throw Error("لم يكتمل تنزيل نموذج العربية. أعد المحاولة.");setStatus("ready");} }
       else if (source.input) {
         const suggestions = await handwriting.recognize(source.input);
         if (ticket !== epoch.current) return;
@@ -93,7 +95,11 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
       {status === "checking" && <p role="status" className="text-sm">فحص المحرك المحلي...</p>}
       {status === "unsupported" && <p role="status" className="text-sm leading-7">هذه النسخة لا توفر محرك التعرف المحلي. التجربة متاحة في أندرويد عند تضمين المحرك؛ يمكنك مواصلة الكتابة والرسم والتصدير هنا.</p>}
       {(status === "missing" || status === "ready") && <div className="space-y-3">
-        <p className="text-xs leading-6 text-muted-foreground">التعرف يعمل على الجهاز بعد تنزيل نموذج العربية من Google (نحو 20 ميجابايت). لا يرسل ML Kit الحبر أو النص الناتج إلى Google؛ قد يرسل مقاييس أداء واستخدام ويتصل لتحديث النماذج.</p>
+        <p className="text-xs leading-6 text-muted-foreground">التعرف يعمل على الجهاز بعد تنزيل نموذج العربية. لا يرسل ML Kit الحبر أو النص الناتج إلى Google؛ قد يرسل مقاييس أداء واستخدام ويتصل لتحديث النماذج.</p>
+        {status==="missing"&&<label className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm">
+          <input type="checkbox" className="mt-1" checked={wifiOnly} disabled={busy} onChange={e=>setWifiOnly(e.target.checked)}/>
+          <span><strong>التنزيل عبر Wi-Fi فقط</strong><span className="block text-xs text-muted-foreground">مفعّل افتراضيًا لتجنب استهلاك بيانات الجوال. إذا لم تتوفر شبكة Wi-Fi فسينتظر التنزيل حتى تتصل بها. ألغِه للسماح بالتنزيل عبر أي اتصال بعد تأكيد إضافي.</span></span>
+        </label>}
         <a href="https://developers.google.com/ml-kit/terms" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline">شروط ML Kit والخصوصية</a>
         <button type="button" disabled={busy || (status === "ready" && !source.input)} onClick={() => void run(status === "missing")}
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-50">
