@@ -1,6 +1,6 @@
 import {describe,test,expect} from "bun:test";
 import {recognitionPreview,reviewCandidates,hasReviewedEdits} from "../src/features/notebook/handwriting-review";
-import {validateRecognitionPreContext} from "../src/features/notebook/handwriting";
+import {validateRecognitionPreContext,limitRecognitionPreContext} from "../src/features/notebook/handwriting";
 describe("handwriting review safeguards",()=>{
  test("preserves visible coordinates and page aspect, including dot and timing",()=>{
    const input={aspect:2,lineHeight:100,strokes:[{points:[[10,20],[30,40]] as [number,number][],times:[1,2]},{points:[[50,60]] as [number,number][]}]};
@@ -13,6 +13,11 @@ describe("handwriting review safeguards",()=>{
    expect(reviewCandidates(["عَلَم","علم","عَلَم","١٢","12","",null,42," ".repeat(4),"z".repeat(5001)])).toEqual(["عَلَم","علم","١٢","12"]);
    expect(()=>reviewCandidates(null)).toThrow();
    expect(reviewCandidates(["1","2","3","4","5","6"])).toHaveLength(5);
+ });
+ test("limits pre-context to the trailing twenty Unicode characters",()=>{
+   expect(limitRecognitionPreContext("ع".repeat(21))).toBe("ع".repeat(20));
+   expect(limitRecognitionPreContext("😀".repeat(21))).toBe("😀".repeat(20));
+   expect(limitRecognitionPreContext("نص سابق ")).toBe("نص سابق ");
  });
  test("validates optional Arabic pre-context by Unicode characters without trimming spaces",()=>{
    expect(validateRecognitionPreContext("")).toBe("");
