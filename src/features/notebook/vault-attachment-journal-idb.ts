@@ -37,17 +37,21 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
 export const browserAttachmentJournal: CleanableAttachmentJournal = {
   async add(record) { await transact("readwrite", store => store.add(record)); },
   async get(id) { return transact<JournalRecord | undefined>("readonly", store => store.get(id)); },
-  async removeIfUnchanged(expected) {
+  async removeIfUnchanged(expected,isActive) {
+    if(!isActive())return false;
     if(!(expected.body instanceof Blob)||expected.body.size>MAX_VAULT_PACKAGE_BYTES)return false;
     // Read the expected immutable Blob before opening the transaction.
     const bytes=new Uint8Array(await expected.body.arrayBuffer());
+    if(!isActive())return false;
     const db=await openDB();
+    if(!isActive()){db.close();return false;}
     return new Promise<boolean>((resolve,reject)=>{
       try{
         const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE);
         let removed=false;
         const req=store.get(expected.id);
         req.onsuccess=()=>{
+          if(!isActive()){tx.abort();return;}
           const current=req.result as JournalRecord|undefined;
           if(!current||current.version!==expected.version||current.userId!==expected.userId||current.transferId!==expected.transferId||
             current.id!==expected.id||current.iv!==expected.iv||current.ct!==expected.ct||!(current.body instanceof Blob)||
@@ -62,9 +66,17 @@ export const browserAttachmentJournal: CleanableAttachmentJournal = {
             equal=actual.length===bytes.length&&actual.every((value,index)=>value===bytes[index]);
           }).catch(()=>{failed=true;});
           const check=()=>{
-            if(failed||Date.now()>deadline){tx.abort();return;}
+            if(!isActive()||failed||Date.now()>deadline){tx.abort();return;}
             if(equal===false)return;
-            if(equal===true){store.delete(expected.id);removed=true;return;}
+            if(equal===true){
+              const deletion=store.delete(expected.id);
+              deletion.onsuccess=()=>{
+                if(!isActive()){tx.abort();return;}
+                const verify=store.getKey(expected.id);
+                verify.onsuccess=()=>{if(!isActive()||verify.result!==undefined){tx.abort();return;}removed=true;};
+              };
+              return;
+            }
             store.getKey(expected.id).onsuccess=check;
           };
           check();
