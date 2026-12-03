@@ -71,7 +71,7 @@ async function checkInk(page) {
   const calibrationResponse = page.getByRole("slider", { name: "استجابة ضغط الاختبار" });
   await calibrationResponse.focus();
   await calibrationResponse.press("End");
-  await page.getByRole("button", { name: "اعتماد الاستجابة للقلم", exact: true }).click();
+  await page.getByRole("button", { name: "اعتماد استجابة الاختبار للقلم", exact: true }).click();
   assert.equal(await page.getByRole("checkbox", { name: "حساسية ضغط القلم" }).isChecked(), true, "adopting calibration enables pressure capture");
   assert.equal(await page.getByRole("slider", { name: "استجابة ضغط القلم" }).inputValue(), "1.5");
   await page.getByRole("button", { name: "مسح عينات الاختبار", exact: true }).click();
@@ -79,6 +79,9 @@ async function checkInk(page) {
   await page.getByRole("button", { name: "إغلاق اختبار القلم", exact: true }).click();
   await calibrationToggle.click();
   assert.equal(await page.getByTestId("pen-pressure-count").count(), 0, "closing and reopening starts a clean, transient calibration session");
+  await page.getByRole("button", { name: "إغلاق اختبار القلم", exact: true }).click();
+  await page.getByRole("button", { name: "ضغط متوازن", exact: true }).click();
+  assert.equal(await marks.count(), 2, "calibration must not modify notebook ink");
 
 
   const logical = await page.locator("[data-notebook-paper] .prose-mf").evaluate((e) => e.clientWidth);
