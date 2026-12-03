@@ -55,6 +55,7 @@ async function checkInk(page) {
   assert.equal(await calibrationToggle.isVisible(), true, "main notebook exposes the shared stylus calibration tool");
   await calibrationToggle.click();
   const pressurePad = page.getByRole("region", { name: "سطح اختبار ضغط القلم", exact: true });
+  await pressurePad.scrollIntoViewIfNeeded();
   const padBounds = await pressurePad.boundingBox();
   const padX = padBounds.x + padBounds.width * .5, padY = padBounds.y + padBounds.height * .5;
   const calibrationCdp = await page.context().newCDPSession(page);
