@@ -1,8 +1,9 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { reviewCandidates } from "@/features/notebook/handwriting-review";
+import {validateRecognitionPreContext} from "@/features/notebook/handwriting";
 import type { recognitionInput } from "@/features/notebook/handwriting";
 
-type Input = ReturnType<typeof recognitionInput>;
+type Input = ReturnType<typeof recognitionInput> & {preContext?:string};
 type Status = { supported: boolean; ready: boolean; language?: "ar"; experimental?: boolean };
 type Plugin = {
   getStatus(): Promise<Status>; downloadModel(options?: {wifiOnly?: boolean}): Promise<void>; deleteModel(): Promise<void>;
@@ -31,7 +32,8 @@ export const handwriting = {
   async remove() { if (available()) await plugin.deleteModel(); },
   async recognize(input: Input) {
     if (!available()) throw new Error("محرك التعرف المحلي غير متاح في هذه النسخة.");
-    const result = await deadline(plugin.recognize(input), 30000, "استغرق التعرف وقتًا طويلًا. حدد سطرًا أصغر وحاول مجددًا.", true);
+    const request={...input,...(input.preContext!==undefined?{preContext:validateRecognitionPreContext(input.preContext)}:{})};
+    const result = await deadline(plugin.recognize(request), 30000, "استغرق التعرف وقتًا طويلًا. حدد سطرًا أصغر وحاول مجددًا.", true);
     if(result.language!=="ar")throw new Error("لغة نتيجة التعرف غير متطابقة.");
     return reviewCandidates(result.candidates);
   },

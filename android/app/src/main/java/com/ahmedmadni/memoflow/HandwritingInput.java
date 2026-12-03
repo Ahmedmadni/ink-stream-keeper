@@ -1,5 +1,8 @@
 package com.ahmedmadni.memoflow;
 
+import com.google.mlkit.vision.digitalink.recognition.RecognitionContext;
+import com.google.mlkit.vision.digitalink.recognition.WritingArea;
+
 /** Pure validation, independent of Android/ML Kit. Never synthesize capture times. */
 final class HandwritingInput {
     static void validate(double[][][] strokes, long[][] times, double aspect, double lineHeight) {
@@ -28,6 +31,26 @@ final class HandwritingInput {
                     throw new IllegalArgumentException("تسلسل وقت الكتابة غير صالح.");
             }
         }
+    }
+    static void validatePreContext(String value) {
+        if (value == null) return;
+        if (value.codePointCount(0, value.length()) > 20)
+            throw new IllegalArgumentException("السياق السابق يجب ألا يتجاوز 20 حرفًا.");
+        for (int i = 0; i < value.length();) {
+            int codePoint = value.codePointAt(i);
+            if (Character.isISOControl(codePoint))
+                throw new IllegalArgumentException("السياق السابق يحتوي على محارف غير صالحة.");
+            i += Character.charCount(codePoint);
+        }
+    }
+    static RecognitionContext recognitionContext(String preContext, float width, float height) {
+        validatePreContext(preContext);
+        if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0 || height <= 0)
+            throw new IllegalArgumentException("أبعاد منطقة الكتابة غير صالحة.");
+        RecognitionContext.Builder builder = RecognitionContext.builder()
+                .setWritingArea(new WritingArea(width, height))
+                .setPreContext(preContext == null ? "" : preContext);
+        return builder.build();
     }
     private HandwritingInput() {}
 }

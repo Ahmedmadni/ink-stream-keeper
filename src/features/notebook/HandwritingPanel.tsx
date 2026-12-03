@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { X, ScanText, Download, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import type { NotebookPage } from "./model";
-import { recognitionInput,recognizedTextPage,recognitionPageFormat,type RecognitionPageFormat } from "./handwriting";
+import { recognitionInput,recognizedTextPage,recognitionPageFormat,validateRecognitionPreContext,limitRecognitionPreContext,type RecognitionPageFormat } from "./handwriting";
 import { RecognitionPagePreview } from "./RecognitionPagePreview";
 import { recognitionPreview,hasReviewedEdits } from "./handwriting-review";
 
@@ -24,6 +24,7 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
   const [format,setFormat]=useState(()=>recognitionPageFormat(page));
   const [showPreview,setShowPreview]=useState(false);
   const [wifiOnly,setWifiOnly]=useState(true);
+  const [preContext,setPreContext]=useState("");
   const epoch = useRef(0);
   const [source] = useState(() => {
     try { const input=recognitionInput(page,selection);return {input,preview:recognitionPreview(input),error:""}; }
@@ -53,7 +54,8 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
       const { handwriting } = await import("@/services/handwriting");
       if (download) { await handwriting.download({wifiOnly});const current=await handwriting.status();if(ticket===epoch.current){if(!current.supported||!current.ready)throw Error("لم يكتمل تنزيل نموذج العربية. أعد المحاولة.");setStatus("ready");} }
       else if (source.input) {
-        const suggestions = await handwriting.recognize(source.input);
+        const context=validateRecognitionPreContext(preContext);
+        const suggestions = await handwriting.recognize({...source.input,...(context?{preContext:context}:{})});
         if (ticket !== epoch.current) return;
         setCandidates(suggestions); setText(suggestions[0] || "");setSelectedCandidate(suggestions[0]??null);
         if (!suggestions.length) setError("لم يتعرف المحرك على هذا الجزء. جرب كلمة أو سطرًا أوضح.");
@@ -101,6 +103,10 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
           <span><strong>التنزيل عبر Wi-Fi فقط</strong><span className="block text-xs text-muted-foreground">مفعّل افتراضيًا لتجنب استهلاك بيانات الجوال. إذا لم تتوفر شبكة Wi-Fi فسينتظر التنزيل حتى تتصل بها. ألغِه للسماح بالتنزيل عبر أي اتصال بعد تأكيد إضافي.</span></span>
         </label>}
         <a href="https://developers.google.com/ml-kit/terms" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline">شروط ML Kit والخصوصية</a>
+        {status==="ready"&&<label className="block space-y-1 text-sm">السياق السابق · اختياري
+          <input type="text" dir="rtl" lang="ar" maxLength={40} value={preContext} disabled={busy} onChange={e=>setPreContext(limitRecognitionPreContext(e.target.value))} placeholder="آخر كلمات سبقت الكتابة" className="min-h-11 w-full rounded-xl border border-border bg-background px-3"/>
+          <span className="block text-xs text-muted-foreground">أدخل آخر 20 حرفًا من النص الذي يسبق الجزء المكتوب مباشرة، مع المسافات. يُقصّ الإدخال تلقائيًا إلى آخر 20 حرفًا؛ ولا يُحفظ ضمن المذكرة أو الإعدادات.</span>
+        </label>}
         <button type="button" disabled={busy || (status === "ready" && !source.input)} onClick={() => void run(status === "missing")}
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground disabled:opacity-50">
           {busy ? <Loader2 className="size-4 animate-spin"/> : status === "missing" ? <Download className="size-4"/> : <ScanText className="size-4"/>}

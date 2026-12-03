@@ -15,7 +15,6 @@ import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizer;
 import com.google.mlkit.vision.digitalink.recognition.DigitalInkRecognizerOptions;
 import com.google.mlkit.vision.digitalink.recognition.Ink;
 import com.google.mlkit.vision.digitalink.recognition.RecognitionContext;
-import com.google.mlkit.vision.digitalink.recognition.WritingArea;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.concurrent.atomic.AtomicLong;
@@ -105,6 +104,7 @@ public final class MemoFlowHandwritingPlugin extends Plugin {
             double aspect = call.getDouble("aspect", 1d);
             double lineHeight = call.getDouble("lineHeight", 50d);
             HandwritingInput.validate(points, times, aspect, lineHeight);
+            String preContext = call.getString("preContext");
             double minX = 1000, minY = 1000, maxX = 0;
             for (double[][] stroke : points) for (double[] xy : stroke) {
                 minX = Math.min(minX, xy[0]); minY = Math.min(minY, xy[1]); maxX = Math.max(maxX, xy[0]);
@@ -118,8 +118,8 @@ public final class MemoFlowHandwritingPlugin extends Plugin {
                 }
                 ink.addStroke(stroke.build());
             }
-            RecognitionContext context = RecognitionContext.builder()
-                .setWritingArea(new WritingArea((float) Math.max(1, maxX - minX), (float) lineHeight)).build();
+            RecognitionContext context = HandwritingInput.recognitionContext(
+                preContext, (float) Math.max(1, maxX - minX), (float) lineHeight);
             DigitalInkRecognitionModel arabic = model();
             long token = generation.get(), lockEpoch = MemoFlowAppLockPlugin.captureSessionEpoch();
             activeCall = call;
