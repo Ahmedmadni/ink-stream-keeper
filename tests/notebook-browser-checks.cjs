@@ -50,6 +50,34 @@ async function checkInk(page) {
   await cdp.detach();
   assert.equal(await marks.count(), 2);
   assert.notEqual(await marks.last().getAttribute("fill"), "none", "stylus pressure produces an outline");
+  // The same real pen input path must drive the transient calibration diagnostic.
+  const calibrationToggle = page.getByRole("button", { name: "اختبار ومعايرة ضغط القلم", exact: true });
+  assert.equal(await calibrationToggle.isVisible(), true, "main notebook exposes the shared stylus calibration tool");
+  await calibrationToggle.click();
+  const pressurePad = page.getByRole("region", { name: "سطح اختبار ضغط القلم", exact: true });
+  const padBounds = await pressurePad.boundingBox();
+  const padX = padBounds.x + padBounds.width * .5, padY = padBounds.y + padBounds.height * .5;
+  const calibrationCdp = await page.context().newCDPSession(page);
+  await calibrationCdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: padX, y: padY, button: "left", buttons: 1, pointerType: "pen", force: .12 });
+  for (let i = 1; i <= 8; i++) await calibrationCdp.send("Input.dispatchMouseEvent", {
+    type: "mouseMoved", x: padX + i * 3, y: padY + i, button: "left", buttons: 1, pointerType: "pen", force: .12 + i * .1,
+  });
+  await calibrationCdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: padX + 24, y: padY + 8, button: "left", pointerType: "pen" });
+  await calibrationCdp.detach();
+  assert.ok(Number(await page.getByTestId("pen-pressure-count").textContent()) >= 5, "calibration records changing pen pressure");
+  await page.getByRole("checkbox", { name: "حساسية ضغط القلم" }).uncheck();
+  const calibrationResponse = page.getByRole("slider", { name: "استجابة ضغط الاختبار" });
+  await calibrationResponse.focus();
+  await calibrationResponse.press("End");
+  await page.getByRole("button", { name: "اعتماد الاستجابة للقلم", exact: true }).click();
+  assert.equal(await page.getByRole("checkbox", { name: "حساسية ضغط القلم" }).isChecked(), true, "adopting calibration enables pressure capture");
+  assert.equal(await page.getByRole("slider", { name: "استجابة ضغط القلم" }).inputValue(), "1.5");
+  await page.getByRole("button", { name: "مسح عينات الاختبار", exact: true }).click();
+  assert.equal(await page.getByTestId("pen-pressure-count").count(), 0, "calibration samples can be cleared");
+  await page.getByRole("button", { name: "إغلاق اختبار القلم", exact: true }).click();
+  await calibrationToggle.click();
+  assert.equal(await page.getByTestId("pen-pressure-count").count(), 0, "closing and reopening starts a clean, transient calibration session");
+
 
   const logical = await page.locator("[data-notebook-paper] .prose-mf").evaluate((e) => e.clientWidth);
   const beforeResize = await marks.last().getAttribute("d");
