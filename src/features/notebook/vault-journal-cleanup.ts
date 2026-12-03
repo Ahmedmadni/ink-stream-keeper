@@ -9,15 +9,15 @@ import type { LinkedNoteCommitPort } from "./linked-note-copy";
 
 export interface CleanableAttachmentJournal extends DiscoverableAttachmentJournal {
   /** Compare the immutable record identity inside a single local transaction. */
-  removeIfUnchanged(expected:JournalRecord):Promise<boolean>;
+  removeIfUnchanged(expected:JournalRecord,isActive:()=>boolean):Promise<boolean>;
 }
 
 /** Only local staging is removed, after fresh read-back of a committed copy.
  * The source need not still match: the saved snapshot is independently recoverable.
  * Never uploads, deletes remote objects, archives the source, or trusts a local success flag. */
 export async function cleanCommittedJournal(userId:string,noteId:string,transferId:string,key:CryptoKey,
-  journal:CleanableAttachmentJournal,registry:Pick<LinkedNoteCommitPort,"assertActive"|"read">,storage:AttachmentStoragePort) {
-  const active=async()=>{await registry.assertActive();await storage.assertActive();};
+  journal:CleanableAttachmentJournal,registry:Pick<LinkedNoteCommitPort,"assertActive"|"read">,storage:AttachmentStoragePort,isActive:()=>boolean) {
+  const active=async()=>{if(!isActive())throw Error("أُغلقت جلسة الخزنة.");await registry.assertActive();await storage.assertActive();if(!isActive())throw Error("أُغلقت جلسة الخزنة.");};
   const id=attachmentPackagePath({userId,noteId,transferId});
   const fail=()=>new Error("لم يُحذف سجل النقل: لم نتأكد من وجود نسخة كاملة في الخزنة.");
   await active();
@@ -37,6 +37,6 @@ export async function cleanCommittedJournal(userId:string,noteId:string,transfer
   const files=await readLinkedAttachments(userId,transferId,copy,key,registry,storage);
   clearAttachmentBytes(files);
   await active();
-  if(!await journal.removeIfUnchanged(record))throw fail();
+  if(!await journal.removeIfUnchanged(record,isActive))throw fail();
   await active();
 }

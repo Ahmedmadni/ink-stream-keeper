@@ -94,7 +94,10 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
     try{
       const key=vaultSession.requireKey(userId);
       const p=createLinkedCopyPorts(userId,key,active);
-      await cleanCommittedJournal(userId,noteId,id,key,browserAttachmentJournal,p.registry,p.storage);
+      await cleanCommittedJournal(userId,noteId,id,key,browserAttachmentJournal,p.registry,p.storage,()=>{
+        if(!active())return false;
+        try{vaultSession.assertCurrent(userId,key);return true;}catch{return false;}
+      });
       if(active()){setIds(prev=>prev.filter(v=>v!==id));setMessage("أُزيل سجل الاستئناف المحلي فقط. النسخة المشفرة والأصل محفوظان.");}
     }catch{if(active())setError("تعذر تأكيد النسخة الكاملة. لم يُعتمد تنظيف السجل المحلي؛ أعد فتح النافذة للتحقق.");}
     finally{if(active())setBusy(false);inFlight.current=false;}
