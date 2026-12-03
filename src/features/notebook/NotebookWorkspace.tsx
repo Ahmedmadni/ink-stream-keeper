@@ -14,6 +14,7 @@ import {
 import { STICKER_GROUPS, stickerIcon, searchStickers } from "./sticker-packs";
 import { stabilizePen } from "./pen-stabilizer";
 import { PenResponsePreview } from "./PenResponsePreview";
+import { PenCalibration } from "./PenCalibration";
 import { PenFavorites } from "./PenFavorites";
 import { InkColorPalette } from "./InkColorPalette";
 import { QuickFavoritePens } from "./QuickFavoritePens";
@@ -176,6 +177,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   const [fullscreenSupported,setFullscreenSupported]=useState(false);
   const immersivePreviousFocus=useRef(true);
   const [penSettingsOpen,setPenSettingsOpen]=useState(true);
+  const [penCalibrationOpen,setPenCalibrationOpen]=useState(false);
   const [dockRequested,setDockRequested]=useState(false);
   const [dockAvailable,setDockAvailable]=useState(false);
   const workspaceRef=useRef<HTMLElement|null>(null);
@@ -979,6 +981,12 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
             ))}
           </div>
           <PenResponsePreview response={sensitivity} width={penWidth} color={penColor} enabled={pressureEnabled} brush={penBrush}/>
+          <button type="button" className="min-h-11 rounded-lg border border-border px-3 text-sm" aria-expanded={penCalibrationOpen}
+            onClick={()=>{finish();setPenCalibrationOpen(v=>!v);}}>
+            {penCalibrationOpen?"إغلاق اختبار القلم":"اختبار ومعايرة ضغط القلم"}
+          </button>
+          {penCalibrationOpen&&<PenCalibration response={sensitivity} width={penWidth} disabled={false}
+            onResponse={value=>{finish();setSensitivity(value);setPressureEnabled(true);}}/>}
           <InkOpacityControls enabled={opacityEnabled} onEnabled={v=>{finish();setOpacityEnabled(v);if(!v){setPenOpacity(1);setHighlighterOpacity(.34);}}}
             pen={penOpacity} highlighter={highlighterOpacity} penColor={penColor} markerColor={markerColor} onPen={v=>{finish();setPenOpacity(v);}} onHighlighter={v=>{finish();setHighlighterOpacity(v);}}/>
           </div>
