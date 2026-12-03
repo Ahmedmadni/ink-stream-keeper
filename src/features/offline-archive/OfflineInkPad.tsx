@@ -5,6 +5,7 @@ import {LiveInkMark,SavedInkLayer} from "@/features/notebook/InkMark";
 import {stabilizePen} from "@/features/notebook/pen-stabilizer";
 import {defaultPenPreferences,loadPenPreferences,savePenPreferences,clearPenPreferences} from "./pen-preferences";
 import {defaultFavoritePens,loadFavoritePens,saveFavoritePens,type FavoritePen} from "./pen-favorites";
+import {OfflinePenCalibration} from "./OfflinePenCalibration";
 import {pageLayout,paperStyle} from "@/features/notebook/page-layout";
 import {PaperGuides} from "@/features/notebook/PaperGuides";
 import {PageArtwork} from "@/features/notebook/PageArtwork";
@@ -31,6 +32,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
  const [initial]=useState(()=>{try{return loadPenPreferences(window.localStorage);}catch{return defaultPenPreferences();}});
  const [presets,setPresets]=useState({pen:initial.pen,highlighter:initial.highlighter});
  const [penOnly,setPenOnly]=useState(false);
+ const [calibrationOpen,setCalibrationOpen]=useState(false);
  const [strength,setStrength]=useState(initial.strength),[pressureResponse,setPressureResponse]=useState(initial.pressureResponse);
  const presetKey=tool==="highlighter"?"highlighter":"pen";
  const {color,width}=presets[presetKey];
@@ -301,6 +303,8 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
     {tool==="pen"&&<><label className="min-w-0">تثبيت الخط {Math.round(strength*100)}%<input className="block max-w-full" aria-label="تثبيت القلم المحلي" type="range" min={0} max={1} step={.1} value={strength} disabled={blocked} onChange={e=>setStrength(Number(e.target.value))}/></label><label className="min-w-0">استجابة الضغط {pressureResponse.toFixed(1)}<input className="block max-w-full" aria-label="استجابة ضغط القلم المحلي" type="range" min={.5} max={1.5} step={.1} value={pressureResponse} disabled={blocked} onChange={e=>setPressureResponse(Number(e.target.value))}/></label><p className="w-full text-xs text-muted-foreground">تؤثر الإعدادات على المسارات الجديدة فقط. يُحفظ مسار القلم الخام وعينات الضغط، ولا يُعاد تشكيل الحروف تلقائيًا.</p></>}
    </>}
    </div>
+   {tool==="pen"&&<><button type="button" className={control} aria-expanded={calibrationOpen} disabled={blocked} onClick={()=>setCalibrationOpen(value=>!value)}>{calibrationOpen?"إغلاق اختبار ضغط القلم":"اختبار ومعاينة ضغط القلم"}</button>
+    {calibrationOpen&&<OfflinePenCalibration response={pressureResponse} width={width} disabled={blocked} onResponse={setPressureResponse}/>}</>}
   </div>
   <div ref={sheet} className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-xl border border-border" style={{...paperStyle(paper),aspectRatio:layout.width+"/"+layout.height}}>
    {showArtwork?<div className="pointer-events-none absolute inset-0 select-none overflow-hidden" aria-label="محتوى الصفحة المحفوظ للمعاينة" inert>
