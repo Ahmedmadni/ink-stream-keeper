@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
 import {Pen,Highlighter,Eraser,MousePointer2,Sticker,Undo2,Redo2} from "lucide-react";
 import {appendInkSamples,type CaptureSample} from "@/features/notebook/ink-capture";
-import {InkMark,SavedInkLayer} from "@/features/notebook/InkMark";
+import {LiveInkMark,SavedInkLayer} from "@/features/notebook/InkMark";
+import {stabilizePen} from "@/features/notebook/pen-stabilizer";
 import {pageLayout,paperStyle} from "@/features/notebook/page-layout";
 import {PaperGuides} from "@/features/notebook/PaperGuides";
 import {PageArtwork} from "@/features/notebook/PageArtwork";
@@ -11,7 +12,7 @@ import {transformInk} from "@/features/notebook/ink-transform";
 import type {InkStroke,NotebookPage,PageSticker} from "@/features/notebook/model";
 
 type Props={paper:NotebookPage;strokes:InkStroke[];onChange:(strokes:InkStroke[])=>void;disabled:boolean;onDrawing:(drawing:boolean)=>void;showArtwork?:boolean;onStickerChange?:(next:PageSticker[])=>void};
-type Gesture={pointerId:number;kind:"draw";stroke:InkStroke}|{pointerId:number;kind:"erase";last:Point;preview:InkStroke[];radius:number;mode:"segment"|"stroke";failed:boolean}|{pointerId:number;kind:"move";source:InkStroke[];ids:Set<string>;start:Point;preview:InkStroke[];moved:boolean;toggleOff:string|null;radius:number}|{pointerId:number;kind:"sticker";source:PageSticker[];sticker:PageSticker;start:Point;preview:PageSticker[]};
+type Gesture={pointerId:number;kind:"draw";stroke:InkStroke;strength:number}|{pointerId:number;kind:"erase";last:Point;preview:InkStroke[];radius:number;mode:"segment"|"stroke";failed:boolean}|{pointerId:number;kind:"move";source:InkStroke[];ids:Set<string>;start:Point;preview:InkStroke[];moved:boolean;toggleOff:string|null;radius:number}|{pointerId:number;kind:"sticker";source:PageSticker[];sticker:PageSticker;start:Point;preview:PageSticker[]};
 const control="min-h-11 rounded-lg border border-border bg-background px-3 disabled:opacity-40";
 const toolControl=control+" inline-flex items-center justify-center gap-2 aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary";
 const EMPTY_STICKERS:PageSticker[]=[];
@@ -27,6 +28,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
  const [tool,setTool]=useState<InkStroke["tool"]|"eraser"|"select"|"sticker">("pen");
  const [presets,setPresets]=useState({pen:{color:"#293648",width:4},highlighter:{color:"#f2c94c",width:16}});
  const [penOnly,setPenOnly]=useState(false);
+ const [strength,setStrength]=useState(0),[pressureResponse,setPressureResponse]=useState(1);
  const presetKey=tool==="highlighter"?"highlighter":"pen";
  const {color,width}=presets[presetKey];
  const setColor=(value:string)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],color:value}}));
@@ -166,8 +168,8 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    gesture.current=current;erase(current,sample.point);return;
   }
   const pressure=tool==="pen"&&e.pointerType==="pen"&&Number.isFinite(e.pressure)&&e.pressure>=0&&e.pressure<=1;
-  const stroke:InkStroke={id:crypto.randomUUID(),tool,color,width:tool==="highlighter"?Math.max(4,width):width,points:[sample.point],times:[sample.time],...(pressure?{pressures:[sample.pressure]}:{})};
-  gesture.current={pointerId:e.pointerId,kind:"draw",stroke};setLive(stroke);
+  const stroke:InkStroke={id:crypto.randomUUID(),tool,color,width:tool==="highlighter"?Math.max(4,width):width,points:[sample.point],times:[sample.time],...(pressure?{pressures:[sample.pressure],pressureResponse}:{})};
+  gesture.current={pointerId:e.pointerId,kind:"draw",stroke,strength:tool==="pen"?strength:0};setLive(stroke);
  };
  const append=(e:ReactPointerEvent<SVGSVGElement>)=>{
   const current=gesture.current;if(!current||current.pointerId!==e.pointerId)return;
@@ -210,7 +212,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
  const finish=(e:ReactPointerEvent<SVGSVGElement>)=>{
   if(gesture.current?.pointerId!==e.pointerId)return;
   append(e);const current=gesture.current!;cancel();
-  if(current.kind==="draw")commit([...strokes,current.stroke]);
+  if(current.kind==="draw")commit([...strokes,stabilizePen(current.stroke,current.strength,layout.aspect)]);
   else if(current.kind==="sticker"){
    if(current.source===paper.stickers&&current.preview!==current.source)onStickerChange?.(current.preview);
   }
@@ -256,6 +258,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    </>:<>
     <label>اللون <input aria-label="لون القلم المحلي" type="color" value={color} disabled={blocked} onChange={e=>setColor(e.target.value)}/></label>
     <label>السُمك {width}<input className="block" aria-label="سمك القلم المحلي" type="range" min={tool==="pen"?1:4} max={tool==="pen"?10:40} value={width} disabled={blocked} onChange={e=>setWidth(Number(e.target.value))}/></label>
+    {tool==="pen"&&<><label className="min-w-0">تثبيت الخط {Math.round(strength*100)}%<input className="block max-w-full" aria-label="تثبيت القلم المحلي" type="range" min={0} max={1} step={.1} value={strength} disabled={blocked} onChange={e=>setStrength(Number(e.target.value))}/></label><label className="min-w-0">استجابة الضغط {pressureResponse.toFixed(1)}<input className="block max-w-full" aria-label="استجابة ضغط القلم المحلي" type="range" min={.5} max={1.5} step={.1} value={pressureResponse} disabled={blocked} onChange={e=>setPressureResponse(Number(e.target.value))}/></label><p className="w-full text-xs text-muted-foreground">تؤثر الإعدادات على المسارات الجديدة فقط. يُحفظ مسار القلم الخام وعينات الضغط، ولا يُعاد تشكيل الحروف تلقائيًا.</p></>}
    </>}
    </div>
   </div>
@@ -265,7 +268,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    </div>:<div className="pointer-events-none absolute inset-0"><PaperGuides page={paper} preview/></div>}
    <svg ref={svg} role="img" aria-label="مساحة الرسم المحلي" viewBox={"0 0 1000 "+1000*layout.aspect} preserveAspectRatio="none" className="absolute inset-0 size-full touch-none select-none"
     onPointerDown={start} onPointerMove={append} onPointerUp={finish} onPointerCancel={e=>{if(gesture.current?.pointerId===e.pointerId)cancel();}} onLostPointerCapture={e=>{if(gesture.current?.pointerId===e.pointerId)cancel();}}>
-    <SavedInkLayer strokes={preview??strokes} aspect={layout.aspect} selected={tool==="select"?selectedIds:undefined}/>{live&&<InkMark stroke={live} aspect={layout.aspect}/>}
+    <SavedInkLayer strokes={preview??strokes} aspect={layout.aspect} selected={tool==="select"?selectedIds:undefined}/>{live&&<LiveInkMark stroke={live} aspect={layout.aspect} strength={tool==="pen"?strength:0}/>}
    </svg>
   </div>
   <p className="text-xs text-muted-foreground">المسارات المكتملة: {strokes.length} / 350 · {penOnly?"القلم الإلكتروني فقط":"القلم أو الإصبع أو الفأرة"}. لا يُحفظ الرسم حتى تأكيد الحفظ المشفّر. قد تُزال خطوات التراجع القديمة عند بلوغ حد الذاكرة.</p>
