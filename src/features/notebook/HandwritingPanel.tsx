@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { X, ScanText, Download, Loader2 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import type { NotebookPage } from "./model";
-import { recognitionInput,recognizedTextPage,recognitionPageFormat,validateRecognitionPreContext,type RecognitionPageFormat } from "./handwriting";
+import { recognitionInput,recognizedTextPage,recognitionPageFormat,validateRecognitionPreContext,limitRecognitionPreContext,type RecognitionPageFormat } from "./handwriting";
 import { RecognitionPagePreview } from "./RecognitionPagePreview";
 import { recognitionPreview,hasReviewedEdits } from "./handwriting-review";
 
@@ -104,7 +104,7 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
         </label>}
         <a href="https://developers.google.com/ml-kit/terms" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline">شروط ML Kit والخصوصية</a>
         {status==="ready"&&<label className="block space-y-1 text-sm">السياق السابق · اختياري
-          <input type="text" dir="rtl" lang="ar" maxLength={40} value={preContext} disabled={busy} onChange={e=>setPreContext(Array.from(e.target.value).slice(-20).join(""))} placeholder="آخر كلمات سبقت الكتابة" className="min-h-11 w-full rounded-xl border border-border bg-background px-3"/>
+          <input type="text" dir="rtl" lang="ar" maxLength={40} value={preContext} disabled={busy} onChange={e=>setPreContext(limitRecognitionPreContext(e.target.value))} placeholder="آخر كلمات سبقت الكتابة" className="min-h-11 w-full rounded-xl border border-border bg-background px-3"/>
           <span className="block text-xs text-muted-foreground">أدخل آخر 20 حرفًا من النص الذي يسبق الجزء المكتوب مباشرة، مع المسافات. يُقصّ الإدخال تلقائيًا إلى آخر 20 حرفًا؛ ولا يُحفظ ضمن المذكرة أو الإعدادات.</span>
         </label>}
         <button type="button" disabled={busy || (status === "ready" && !source.input)} onClick={() => void run(status === "missing")}
