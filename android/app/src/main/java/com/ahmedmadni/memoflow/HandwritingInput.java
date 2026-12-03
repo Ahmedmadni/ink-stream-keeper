@@ -48,8 +48,8 @@ final class HandwritingInput {
         if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0 || height <= 0)
             throw new IllegalArgumentException("أبعاد منطقة الكتابة غير صالحة.");
         RecognitionContext.Builder builder = RecognitionContext.builder()
-                .setWritingArea(new WritingArea(width, height));
-        if (preContext != null && !preContext.isEmpty()) builder.setPreContext(preContext);
+                .setWritingArea(new WritingArea(width, height))
+                .setPreContext(preContext == null ? "" : preContext);
         return builder.build();
     }
     private HandwritingInput() {}
