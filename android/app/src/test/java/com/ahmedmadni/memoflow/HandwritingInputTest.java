@@ -3,7 +3,6 @@ import org.junit.Test;
 import com.google.mlkit.vision.digitalink.recognition.RecognitionContext;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
 
 public class HandwritingInputTest {
     @Test public void acceptsLegacyAndTimedInkWithoutInventingTimes() {
@@ -26,9 +25,9 @@ public class HandwritingInputTest {
         assertEquals(300f, context.getWritingArea().getWidth(), .001f);
         assertEquals(42f, context.getWritingArea().getHeight(), .001f);
     }
-    @Test public void omitsEmptyPreContextAndRejectsInvalidWritingArea() {
-        assertNull(HandwritingInput.recognitionContext("", 100f, 40f).getPreContext());
-        assertNull(HandwritingInput.recognitionContext(null, 100f, 40f).getPreContext());
+    @Test public void acceptsEmptyPreContextAndRejectsInvalidWritingArea() {
+        assertEquals("", HandwritingInput.recognitionContext("", 100f, 40f).getPreContext());
+        assertEquals("", HandwritingInput.recognitionContext(null, 100f, 40f).getPreContext());
         assertThrows(IllegalArgumentException.class, () -> HandwritingInput.recognitionContext("نص", Float.NaN, 40f));
         assertThrows(IllegalArgumentException.class, () -> HandwritingInput.recognitionContext("نص", 100f, 0f));
     }
