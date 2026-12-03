@@ -7,7 +7,7 @@ import { callUntypedRpc } from "../backup/rpc";
 import { createLinkedCopyPorts } from "./linked-note-copy-port";
 import { startLinkedNoteCopy,resumeLinkedNoteCopy } from "./linked-note-copy";
 import { browserAttachmentJournal } from "./vault-attachment-journal-idb";
-import { cleanCommittedJournal } from "./vault-journal-cleanup";
+import { cleanCommittedJournal, verifyCommittedJournal } from "./vault-journal-cleanup";
 import { discoverNoteTransfers } from "./linked-copy-discovery";
 import type { NoteAutosave } from "../notes/autosave";
 
@@ -86,6 +86,23 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
       inFlight.current=false;
     }
   }
+  async function verify(id:string){
+    if(inFlight.current||ready!==true||document.hidden||!ids.includes(id))return;
+    inFlight.current=true;
+    const token=++epoch.current;
+    const active=()=>mounted.current&&epoch.current===token&&!document.hidden;
+    setBusy(true);setError("");setMessage("");
+    try{
+      const key=vaultSession.requireKey(userId);
+      const p=createLinkedCopyPorts(userId,key,active);
+      const result=await verifyCommittedJournal(userId,noteId,id,key,browserAttachmentJournal,p.registry,p.storage,()=>{
+        if(!active())return false;
+        try{vaultSession.assertCurrent(userId,key);return true;}catch{return false;}
+      });
+      if(active())setMessage("تحققنا من النسخة المشفرة المحفوظة و"+result.verifiedFileCount+" مرفق. لم نغير المذكرة أو سجل النقل.");
+    }catch{if(active())setError("تعذر تأكيد النسخة المحفوظة. لم يُنفذ رفع أو حذف؛ يمكنك إعادة التحقق أو محاولة الاستئناف.");}
+    finally{if(active())setBusy(false);inFlight.current=false;}
+  }
   async function clean(id:string){
     if(inFlight.current||ready!==true||document.hidden||!ids.includes(id))return;
     if(!window.confirm("إزالة سجل الاستئناف المؤقت من هذا الجهاز فقط بعد التحقق من النسخة في الخزنة؟ لن تُحذف المذكرة أو مرفقاتها."))return;
@@ -118,7 +135,7 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
         {unreadableCount>0&&<p role="alert" className="rounded-xl border border-border p-3 text-sm">تعذر قراءة {unreadableCount} من سجلات النقل لهذا الحساب. لم تُحذف السجلات. يمكنك استئناف العمليات التي تم التحقق من هويتها أدناه، لكن إنشاء نسخة جديدة بالمرفقات متوقف مؤقتًا لتجنب التكرار. أعد فتح الخزنة للتحقق مجددًا.</p>}
         {ids.length>0&&<div className="space-y-2">
           <p className="text-sm font-semibold">عمليات محفوظة على هذا الجهاز</p>
-          {ids.map(id=><div key={id} className="space-y-1 rounded-xl border border-border p-2"><button disabled={busy} type="button" onClick={()=>void run(id)} className="min-h-11 w-full rounded-lg bg-secondary px-3 text-sm disabled:opacity-50">استئناف أو التحقق من النسخة · {id.slice(0,8)}</button><button disabled={busy} type="button" onClick={()=>void clean(id)} className="min-h-11 w-full rounded-lg px-3 text-sm text-muted-foreground disabled:opacity-50">إزالة سجل الاستئناف المحلي بعد التحقق</button></div>)}
+          {ids.map(id=><div key={id} className="space-y-1 rounded-xl border border-border p-2"><button disabled={busy} type="button" onClick={()=>void run(id)} className="min-h-11 w-full rounded-lg bg-secondary px-3 text-sm disabled:opacity-50">استئناف النقل · {id.slice(0,8)}</button><button disabled={busy} type="button" onClick={()=>void verify(id)} className="min-h-11 w-full rounded-lg border border-border px-3 text-sm disabled:opacity-50">التحقق من النسخة المحفوظة فقط</button><button disabled={busy} type="button" onClick={()=>void clean(id)} className="min-h-11 w-full rounded-lg px-3 text-sm text-muted-foreground disabled:opacity-50">إزالة سجل الاستئناف المحلي بعد التحقق</button></div>)}
         </div>}
       </div>}
       <button disabled={busy} type="button" onClick={()=>{onClose();void onTextOnly();}} className="min-h-11 rounded-xl bg-secondary px-3 text-sm font-semibold disabled:opacity-50">نسخ النص والصفحات فقط (بدون المرفقات)</button>
