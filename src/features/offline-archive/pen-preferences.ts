@@ -4,8 +4,8 @@ export const OFFLINE_PEN_PREFERENCES_KEY="memoflow.offline-pen-preferences.v1";
 const color=z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const schema=z.object({
  version:z.literal(1),
- pen:z.object({color,width:z.number().int().min(1).max(10)}).strict(),
- highlighter:z.object({color,width:z.number().int().min(4).max(40)}).strict(),
+ pen:z.object({color,width:z.number().int().min(1).max(10),opacity:z.number().finite().min(.1).max(1).optional(),brush:z.literal("pencil").optional()}).strict(),
+ highlighter:z.object({color,width:z.number().int().min(4).max(40),opacity:z.number().finite().min(.1).max(1).optional()}).strict(),
  strength:z.number().finite().min(0).max(1),
  pressureResponse:z.number().finite().min(.5).max(1.5),
  eraser:z.enum(["segment","stroke"]),

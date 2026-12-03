@@ -3,6 +3,7 @@ import {Pen,Highlighter,Eraser,MousePointer2,Sticker,Undo2,Redo2} from "lucide-r
 import {appendInkSamples,type CaptureSample} from "@/features/notebook/ink-capture";
 import {LiveInkMark,SavedInkLayer} from "@/features/notebook/InkMark";
 import {stabilizePen} from "@/features/notebook/pen-stabilizer";
+import {defaultInkOpacity,storedInkOpacity} from "@/features/notebook/ink-opacity";
 import {defaultPenPreferences,loadPenPreferences,savePenPreferences,clearPenPreferences} from "./pen-preferences";
 import {defaultFavoritePens,loadFavoritePens,saveFavoritePens,type FavoritePen} from "./pen-favorites";
 import {OfflinePenCalibration} from "./OfflinePenCalibration";
@@ -36,6 +37,10 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
  const [strength,setStrength]=useState(initial.strength),[pressureResponse,setPressureResponse]=useState(initial.pressureResponse);
  const presetKey=tool==="highlighter"?"highlighter":"pen";
  const {color,width}=presets[presetKey];
+ const opacity=presets[presetKey].opacity??defaultInkOpacity(presetKey);
+ const brush=presets.pen.brush;
+ const setOpacity=(value:number)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],opacity:storedInkOpacity(presetKey,value)}}));
+ const setBrush=(value:"pencil"|undefined)=>setPresets(previous=>({...previous,pen:{...previous.pen,brush:value}}));
  const setColor=(value:string)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],color:value}}));
  const setWidth=(value:number)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],width:value}}));
  const [eraser,setEraser]=useState<"segment"|"stroke">(initial.eraser),[eraserWidth,setEraserWidth]=useState(initial.eraserWidth);
@@ -43,7 +48,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
  const [favorites,setFavorites]=useState(()=>{try{return loadFavoritePens(window.localStorage);}catch{return defaultFavoritePens();}});
  const [favoriteSlot,setFavoriteSlot]=useState(0),[favoriteStatus,setFavoriteStatus]=useState("");
  const applyFavorite=(favorite:FavoritePen)=>{
-  setTool(favorite.tool);setPresets(previous=>({...previous,[favorite.tool]:{color:favorite.color,width:favorite.width}}));
+  setTool(favorite.tool);setPresets(previous=>({...previous,[favorite.tool]:{color:favorite.color,width:favorite.width,opacity:favorite.opacity,...(favorite.tool==="pen"?{brush:favorite.brush}:{})}}));
   if(favorite.tool==="pen"){setStrength(favorite.strength);setPressureResponse(favorite.pressureResponse);}
  };
  const updateFavorites=(next:Array<FavoritePen|null>,message:string)=>{
@@ -52,7 +57,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
  };
  const storeFavorite=()=>{
   if(tool!=="pen"&&tool!=="highlighter")return;
-  const favorite:FavoritePen=tool==="pen"?{tool,color,width,strength,pressureResponse}:{tool,color,width};
+  const favorite:FavoritePen=tool==="pen"?{tool,color,width,strength,pressureResponse,brush,opacity:storedInkOpacity(tool,opacity)}:{tool,color,width,opacity:storedInkOpacity(tool,opacity)};
   const next=favorites.map((value,index)=>index===favoriteSlot?favorite:value);
   updateFavorites(next,"حُفظ القلم المفضل في الخانة "+(favoriteSlot+1)+".");
  };
@@ -194,7 +199,8 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    gesture.current=current;erase(current,sample.point);return;
   }
   const pressure=tool==="pen"&&e.pointerType==="pen"&&Number.isFinite(e.pressure)&&e.pressure>=0&&e.pressure<=1;
-  const stroke:InkStroke={id:crypto.randomUUID(),tool,color,width:tool==="highlighter"?Math.max(4,width):width,points:[sample.point],times:[sample.time],...(pressure?{pressures:[sample.pressure],pressureResponse}:{})};
+  const strokeOpacity=storedInkOpacity(tool,opacity);
+  const stroke:InkStroke={id:crypto.randomUUID(),tool,color,width:tool==="highlighter"?Math.max(4,width):width,points:[sample.point],times:[sample.time],...(strokeOpacity!==undefined?{opacity:strokeOpacity}:{}),...(tool==="pen"&&brush?{brush}:{}),...(pressure?{pressures:[sample.pressure],pressureResponse}:{})};
   gesture.current={pointerId:e.pointerId,kind:"draw",stroke,strength:tool==="pen"?strength:0};setLive(stroke);
  };
  const append=(e:ReactPointerEvent<SVGSVGElement>)=>{
@@ -266,11 +272,11 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    </div>
    <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={penOnly} disabled={blocked} onChange={e=>setPenOnly(e.target.checked)}/>استخدام القلم الإلكتروني فقط</label>
    {penOnly&&<p className="text-xs text-muted-foreground">تُرفض اللمسات والفأرة على سطح الرسم؛ ألغِ الخيار للعودة للرسم بالإصبع أو الفأرة.</p>}
-   <div className="flex flex-wrap items-center gap-2"><button type="button" className={control} disabled={blocked} onClick={savePreferences}>حفظ إعدادات الأدوات محليًا</button><button type="button" className={control} disabled={blocked} onClick={resetPreferences}>استعادة إعدادات الأدوات الافتراضية</button>{preferenceStatus&&<p role="status" className="w-full text-xs">{preferenceStatus}</p>}<p className="w-full text-xs text-muted-foreground">تُحفظ إعدادات اللون والسُمك والتثبيت والضغط والممحاة فقط على الجهاز. لا تُحفظ الكتابة أو بيانات الحساب ضمن الإعدادات، ولا يُفعّل وضع القلم فقط تلقائيًا.</p></div>
+   <div className="flex flex-wrap items-center gap-2"><button type="button" className={control} disabled={blocked} onClick={savePreferences}>حفظ إعدادات الأدوات محليًا</button><button type="button" className={control} disabled={blocked} onClick={resetPreferences}>استعادة إعدادات الأدوات الافتراضية</button>{preferenceStatus&&<p role="status" className="w-full text-xs">{preferenceStatus}</p>}<p className="w-full text-xs text-muted-foreground">تُحفظ إعدادات اللون والسُمك والعتامة ونوع القلم والتثبيت والضغط والممحاة فقط على الجهاز. لا تُحفظ الكتابة أو بيانات الحساب ضمن الإعدادات، ولا يُفعّل وضع القلم فقط تلقائيًا.</p></div>
    <section aria-label="حقيبة الأقلام المفضلة" className="space-y-2 border-t border-border pt-2">
     <h4 className="text-xs font-semibold">الأقلام المفضلة</h4>
     <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
-     {favorites.map((favorite,index)=><button key={index} type="button" className={toolControl+" min-w-0"} disabled={blocked||!favorite} aria-label={"استخدام القلم المفضل "+(index+1)} title={favorite?favorite.tool==="pen"?"قلم":"تمييز":"خانة فارغة"} onClick={()=>{if(favorite)applyFavorite(favorite);}}>
+     {favorites.map((favorite,index)=><button key={index} type="button" className={toolControl+" min-w-0"} disabled={blocked||!favorite} aria-label={"استخدام القلم المفضل "+(index+1)} title={favorite?favorite.tool==="pen"?(favorite.brush==="pencil"?"قلم رصاص":"قلم"):"تمييز":"خانة فارغة"} onClick={()=>{if(favorite)applyFavorite(favorite);}}>
       {favorite?<><span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-border" style={{backgroundColor:favorite.color}}/><span className="text-xs">{index+1} · {favorite.width}</span></>:<span className="text-xs">{index+1} · فارغ</span>}
      </button>)}
     </div>
@@ -300,7 +306,8 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    </>:<>
     <label>اللون <input aria-label="لون القلم المحلي" type="color" value={color} disabled={blocked} onChange={e=>setColor(e.target.value)}/></label>
     <label>السُمك {width}<input className="block" aria-label="سمك القلم المحلي" type="range" min={tool==="pen"?1:4} max={tool==="pen"?10:40} value={width} disabled={blocked} onChange={e=>setWidth(Number(e.target.value))}/></label>
-    {tool==="pen"&&<><label className="min-w-0">تثبيت الخط {Math.round(strength*100)}%<input className="block max-w-full" aria-label="تثبيت القلم المحلي" type="range" min={0} max={1} step={.1} value={strength} disabled={blocked} onChange={e=>setStrength(Number(e.target.value))}/></label><label className="min-w-0">استجابة الضغط {pressureResponse.toFixed(1)}<input className="block max-w-full" aria-label="استجابة ضغط القلم المحلي" type="range" min={.5} max={1.5} step={.1} value={pressureResponse} disabled={blocked} onChange={e=>setPressureResponse(Number(e.target.value))}/></label><p className="w-full text-xs text-muted-foreground">تؤثر الإعدادات على المسارات الجديدة فقط. يُحفظ مسار القلم الخام وعينات الضغط، ولا يُعاد تشكيل الحروف تلقائيًا.</p></>}
+    <label className="min-w-0">عتامة الحبر {Math.round(opacity*100)}%<input className="block max-w-full" aria-label="عتامة الحبر المحلي" type="range" min={10} max={100} step={1} value={Math.round(opacity*100)} disabled={blocked} onChange={e=>setOpacity(Number(e.target.value)/100)}/></label>
+    {tool==="pen"&&<><label>نوع القلم<select aria-label="نوع القلم المحلي" className={control} value={brush??"solid"} disabled={blocked} onChange={e=>setBrush(e.target.value==="pencil"?"pencil":undefined)}><option value="solid">قلم حبر</option><option value="pencil">قلم رصاص</option></select></label><label className="min-w-0">تثبيت الخط {Math.round(strength*100)}%<input className="block max-w-full" aria-label="تثبيت القلم المحلي" type="range" min={0} max={1} step={.1} value={strength} disabled={blocked} onChange={e=>setStrength(Number(e.target.value))}/></label><label className="min-w-0">استجابة الضغط {pressureResponse.toFixed(1)}<input className="block max-w-full" aria-label="استجابة ضغط القلم المحلي" type="range" min={.5} max={1.5} step={.1} value={pressureResponse} disabled={blocked} onChange={e=>setPressureResponse(Number(e.target.value))}/></label><p className="w-full text-xs text-muted-foreground">تؤثر الإعدادات على المسارات الجديدة فقط. يُحفظ مسار القلم الخام وعينات الضغط، ولا يُعاد تشكيل الحروف تلقائيًا.</p></>}
    </>}
    </div>
    {tool==="pen"&&<><button type="button" className={control} aria-expanded={calibrationOpen} disabled={blocked} onClick={()=>setCalibrationOpen(value=>!value)}>{calibrationOpen?"إغلاق اختبار ضغط القلم":"اختبار ومعاينة ضغط القلم"}</button>
