@@ -75,12 +75,15 @@ const foreign = "55555555-5555-4555-8555-555555555555";
       const bytes=new Uint8Array(await original.body.arrayBuffer());
       bytes[bytes.length-1]^=1;
       const wrong={...original,body:new Blob([bytes],{type:original.body.type})};
-      const rejected=await store.removeIfUnchanged(wrong);
+      const rejected=await store.removeIfUnchanged(wrong,()=>true);
       const retained=await store.get(id);
-      const removed=await store.removeIfUnchanged(original);
-      return {rejected,retained:!!retained,removed,missing:!(await store.get(id))};
+      let checks=0,aborted=false;
+      try{await store.removeIfUnchanged(original,()=>++checks<5);}catch{aborted=true;}
+      const retainedAfterLock=!!(await store.get(id));
+      const removed=await store.removeIfUnchanged(original,()=>true);
+      return {rejected,retained:!!retained,aborted,retainedAfterLock,removed,missing:!(await store.get(id))};
     },{owner,transfer});
-    assert.deepEqual(cleanup,{rejected:false,retained:true,removed:true,missing:true});
+    assert.deepEqual(cleanup,{rejected:false,retained:true,aborted:true,retainedAfterLock:true,removed:true,missing:true});
     console.log("PASS: encrypted IndexedDB journal persists across Chromium restart; account discovery, duplicate protection, lock, retry and exact-byte cleanup.");
   } finally {
     if(context)await context.close();
