@@ -9,6 +9,14 @@ public class HandwritingInputTest {
         HandwritingInput.validate(points, new long[][]{{100, 101}}, .7, 40);
         HandwritingInput.validate(points, new long[][]{null}, 1, 40);
     }
+    @Test public void validatesPreContextByUnicodeCodePointAndRejectsControls() {
+        HandwritingInput.validatePreContext(null);
+        HandwritingInput.validatePreContext("");
+        HandwritingInput.validatePreContext("ع".repeat(20));
+        HandwritingInput.validatePreContext("😀".repeat(20));
+        assertThrows(IllegalArgumentException.class, () -> HandwritingInput.validatePreContext("ع".repeat(21)));
+        assertThrows(IllegalArgumentException.class, () -> HandwritingInput.validatePreContext("نص\\nجديد"));
+    }
     @Test public void refusesCorruptCoordinatesAndTiming() {
         double[][][] points = {{{1, 2}, {3, 4}}};
         assertThrows(IllegalArgumentException.class, () -> HandwritingInput.validate(points, new long[][]{{2}}, 1, 40));
