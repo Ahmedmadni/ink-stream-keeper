@@ -4,6 +4,8 @@ import {appendPressureSamples,pressureStats,pressureWidthFactor} from "./pen-cal
 type Props={response:number;width:number;disabled:boolean;onResponse:(value:number)=>void};
 export function OfflinePenCalibration({response,width,disabled,onResponse}:Props){
  const [samples,setSamples]=useState<number[]>([]),[active,setActive]=useState(false);
+ const [candidate,setCandidate]=useState(response);
+ useEffect(()=>setCandidate(response),[response]);
  const pointer=useRef<number|null>(null),surface=useRef<HTMLDivElement>(null);
  const stop=()=>{
   const id=pointer.current;pointer.current=null;setActive(false);
@@ -39,8 +41,9 @@ export function OfflinePenCalibration({response,width,disabled,onResponse}:Props
    <dt>أعلى ضغط</dt><dd>{Math.round(stats.max*100)}%</dd>
    <dt>متوسط الضغط</dt><dd>{Math.round(stats.mean*100)}%</dd>
   </dl>:<p role="status" className="text-xs">لم تُلتقط عينات ضغط من قلم إلكتروني بعد.</p>}
-  <label className="block text-xs">استجابة الاختبار {response.toFixed(1)}<input aria-label="استجابة ضغط الاختبار" className="block w-full" type="range" min={.5} max={1.5} step={.1} value={response} disabled={disabled||active} onChange={e=>onResponse(Number(e.target.value))}/></label>
-  <div aria-label="معاينة درجات الضغط" className="space-y-1">{[.1,.5,.9].map(p=><div key={p} className="flex items-center gap-2 text-xs"><span className="w-10">{p*100}%</span><svg aria-hidden="true" viewBox="0 0 160 18" className="h-5 flex-1"><path d="M8 9 H152" stroke="currentColor" strokeLinecap="round" strokeWidth={width*pressureWidthFactor(p,response)}/></svg></div>)}</div>
+  <label className="block text-xs">استجابة الاختبار {candidate.toFixed(1)}<input aria-label="استجابة ضغط الاختبار" className="block w-full" type="range" min={.5} max={1.5} step={.1} value={candidate} disabled={disabled||active} onChange={e=>setCandidate(Number(e.target.value))}/></label>
+  <div aria-label="معاينة درجات الضغط" className="space-y-1">{[.1,.5,.9].map(p=><div key={p} className="flex items-center gap-2 text-xs"><span className="w-10">{p*100}%</span><svg aria-hidden="true" viewBox="0 0 160 18" className="h-5 flex-1"><path d="M8 9 H152" stroke="currentColor" strokeLinecap="round" strokeWidth={width*pressureWidthFactor(p,candidate)}/></svg></div>)}</div>
+  <button type="button" disabled={disabled||active||candidate===response} className="min-h-11 rounded-lg border border-border px-3 disabled:opacity-40" onClick={()=>onResponse(candidate)}>اعتماد استجابة الاختبار للقلم</button>
   <button type="button" disabled={disabled||active||!samples.length} className="min-h-11 rounded-lg border border-border px-3 disabled:opacity-40" onClick={clear}>مسح عينات الاختبار</button>
   <p className="text-xs text-muted-foreground">المعاينة تستخدم منحنى السُمك نفسه في الرسم. لا تغيّر معايرة النظام أو العتاد، ولا تكفي لإثبات دقة القلم دون اختبار فعلي.</p>
  </section>;
