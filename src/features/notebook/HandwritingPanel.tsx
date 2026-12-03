@@ -98,7 +98,7 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
         <p className="text-xs leading-6 text-muted-foreground">التعرف يعمل على الجهاز بعد تنزيل نموذج العربية. لا يرسل ML Kit الحبر أو النص الناتج إلى Google؛ قد يرسل مقاييس أداء واستخدام ويتصل لتحديث النماذج.</p>
         {status==="missing"&&<label className="flex items-start gap-2 rounded-xl border border-border p-3 text-sm">
           <input type="checkbox" className="mt-1" checked={wifiOnly} disabled={busy} onChange={e=>setWifiOnly(e.target.checked)}/>
-          <span><strong>التنزيل عبر Wi-Fi فقط</strong><span className="block text-xs text-muted-foreground">مفعّل افتراضيًا لتجنب استهلاك بيانات الجوال. ألغِه للسماح بالتنزيل عبر أي اتصال بعد تأكيد إضافي.</span></span>
+          <span><strong>التنزيل عبر Wi-Fi فقط</strong><span className="block text-xs text-muted-foreground">مفعّل افتراضيًا لتجنب استهلاك بيانات الجوال. إذا لم تتوفر شبكة Wi-Fi فسينتظر التنزيل حتى تتصل بها. ألغِه للسماح بالتنزيل عبر أي اتصال بعد تأكيد إضافي.</span></span>
         </label>}
         <a href="https://developers.google.com/ml-kit/terms" target="_blank" rel="noopener noreferrer" className="text-xs text-primary underline">شروط ML Kit والخصوصية</a>
         <button type="button" disabled={busy || (status === "ready" && !source.input)} onClick={() => void run(status === "missing")}
