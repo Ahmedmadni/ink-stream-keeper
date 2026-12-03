@@ -12,14 +12,13 @@ export interface CleanableAttachmentJournal extends DiscoverableAttachmentJourna
   removeIfUnchanged(expected:JournalRecord,isActive:()=>boolean):Promise<boolean>;
 }
 
-/** Only local staging is removed, after fresh read-back of a committed copy.
- * The source need not still match: the saved snapshot is independently recoverable.
- * Never uploads, deletes remote objects, archives the source, or trusts a local success flag. */
-export async function cleanCommittedJournal(userId:string,noteId:string,transferId:string,key:CryptoKey,
-  journal:CleanableAttachmentJournal,registry:Pick<LinkedNoteCommitPort,"assertActive"|"read">,storage:AttachmentStoragePort,isActive:()=>boolean) {
+/** Read-only verification of the committed snapshot, independent of the live
+ * source. Never uploads, removes staging, or modifies the source. */
+async function verifyJournalSnapshot(userId:string,noteId:string,transferId:string,key:CryptoKey,
+  journal:DiscoverableAttachmentJournal,registry:Pick<LinkedNoteCommitPort,"assertActive"|"read">,storage:AttachmentStoragePort,isActive:()=>boolean) {
   const active=async()=>{if(!isActive())throw Error("أُغلقت جلسة الخزنة.");await registry.assertActive();await storage.assertActive();if(!isActive())throw Error("أُغلقت جلسة الخزنة.");};
   const id=attachmentPackagePath({userId,noteId,transferId});
-  const fail=()=>new Error("لم يُحذف سجل النقل: لم نتأكد من وجود نسخة كاملة في الخزنة.");
+  const fail=()=>new Error("تعذر تأكيد وجود نسخة كاملة في الخزنة.");
   await active();
   const record=await journal.get(id);
   if(!record)throw fail();
@@ -37,6 +36,21 @@ export async function cleanCommittedJournal(userId:string,noteId:string,transfer
   const files=await readLinkedAttachments(userId,transferId,copy,key,registry,storage);
   clearAttachmentBytes(files);
   await active();
-  if(!await journal.removeIfUnchanged(record,isActive))throw fail();
-  await active();
+  return {record,verifiedFileCount:files.length};
+}
+
+/** Verify a saved copy without resuming or deleting any part of the transfer. */
+export async function verifyCommittedJournal(userId:string,noteId:string,transferId:string,key:CryptoKey,
+  journal:DiscoverableAttachmentJournal,registry:Pick<LinkedNoteCommitPort,"assertActive"|"read">,storage:AttachmentStoragePort,isActive:()=>boolean) {
+  const {verifiedFileCount}=await verifyJournalSnapshot(userId,noteId,transferId,key,journal,registry,storage,isActive);
+  return {verifiedFileCount};
+}
+
+/** Only remove the exact verified local staging record. */
+export async function cleanCommittedJournal(userId:string,noteId:string,transferId:string,key:CryptoKey,
+  journal:CleanableAttachmentJournal,registry:Pick<LinkedNoteCommitPort,"assertActive"|"read">,storage:AttachmentStoragePort,isActive:()=>boolean) {
+  const {record}=await verifyJournalSnapshot(userId,noteId,transferId,key,journal,registry,storage,isActive);
+  if(!isActive()||!await journal.removeIfUnchanged(record,isActive))throw Error("لم يُعتمد تنظيف سجل النقل المحلي.");
+  await registry.assertActive();await storage.assertActive();
+  if(!isActive())throw Error("أُغلقت جلسة الخزنة.");
 }
