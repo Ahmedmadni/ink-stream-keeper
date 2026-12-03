@@ -3,6 +3,11 @@ import { visibleInkRuns, inkWorldPoints } from "./ink-segments";
 import { createPage, dimensionsMm, type InkStroke, type NotebookPage } from "./model";
 
 export const MAX_RECOGNITION_STROKES = 100;
+export function validateRecognitionPreContext(value:string):string {
+  if(Array.from(value).length>20||/[\\u0000-\\u001f\\u007f]/u.test(value))
+    throw new Error("السياق السابق يجب ألا يتجاوز 20 حرفًا أو يحتوي على محارف تحكم.");
+  return value;
+}
 export function recognitionInput(page: NotebookPage, selectedIds: Set<string>) {
   const strokes = page.strokes.filter((s) => s.tool === "pen" && (!selectedIds.size || selectedIds.has(s.id)));
   const [w, h] = dimensionsMm(page.size, page.orientation);
