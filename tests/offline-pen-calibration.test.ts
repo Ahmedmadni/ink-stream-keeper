@@ -1,5 +1,5 @@
 import {expect,test} from "bun:test";
-import {appendPressureSamples,pressureStats,pressureWidthFactor,MAX_CALIBRATION_SAMPLES} from "../src/features/offline-archive/pen-calibration";
+import {appendPressureSamples,pressureStats,pressureWidthFactor,MAX_CALIBRATION_SAMPLES} from "../src/features/notebook/pen-calibration";
 test("only finite real pen contact samples contribute to diagnostics",()=>{
  const samples=appendPressureSamples([],[
   {pointerType:"pen",type:"pointerdown",pressure:.2},
