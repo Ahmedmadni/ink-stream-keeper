@@ -1,5 +1,8 @@
 package com.ahmedmadni.memoflow;
 
+import com.google.mlkit.vision.digitalink.recognition.RecognitionContext;
+import com.google.mlkit.vision.digitalink.recognition.WritingArea;
+
 /** Pure validation, independent of Android/ML Kit. Never synthesize capture times. */
 final class HandwritingInput {
     static void validate(double[][][] strokes, long[][] times, double aspect, double lineHeight) {
@@ -39,6 +42,15 @@ final class HandwritingInput {
                 throw new IllegalArgumentException("السياق السابق يحتوي على محارف غير صالحة.");
             i += Character.charCount(codePoint);
         }
+    }
+    static RecognitionContext recognitionContext(String preContext, float width, float height) {
+        validatePreContext(preContext);
+        if (!Float.isFinite(width) || !Float.isFinite(height) || width <= 0 || height <= 0)
+            throw new IllegalArgumentException("أبعاد منطقة الكتابة غير صالحة.");
+        RecognitionContext.Builder builder = RecognitionContext.builder()
+                .setWritingArea(new WritingArea(width, height));
+        if (preContext != null && !preContext.isEmpty()) builder.setPreContext(preContext);
+        return builder.build();
     }
     private HandwritingInput() {}
 }
