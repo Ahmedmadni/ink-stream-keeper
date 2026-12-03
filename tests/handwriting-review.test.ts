@@ -20,7 +20,7 @@ describe("handwriting review safeguards",()=>{
    expect(validateRecognitionPreContext("ع".repeat(20))).toBe("ع".repeat(20));
    expect(validateRecognitionPreContext("😀".repeat(20))).toBe("😀".repeat(20));
    expect(()=>validateRecognitionPreContext("ع".repeat(21))).toThrow();
-   expect(()=>validateRecognitionPreContext("نص\\nجديد")).toThrow();
+   expect(()=>validateRecognitionPreContext("نص\nجديد")).toThrow();
  });
  test("detects changed reviewed text without silently replacing it",()=>{
    expect(hasReviewedEdits("ضريبة","ضريبة")).toBe(false);
