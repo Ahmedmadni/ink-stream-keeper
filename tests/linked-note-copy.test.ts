@@ -1,7 +1,7 @@
 import { describe,expect,test } from "bun:test";
 import { startLinkedNoteCopy,resumeLinkedNoteCopy,type LinkedCopyPorts,type CommittedCopy } from "../src/features/notebook/linked-note-copy";
 import { parseVaultNoteCopy,serializeVaultNoteCopy } from "../src/features/notebook/vault-note";
-import { cleanCommittedJournal,type CleanableAttachmentJournal } from "../src/features/notebook/vault-journal-cleanup";
+import { cleanCommittedJournal,verifyCommittedJournal,type CleanableAttachmentJournal } from "../src/features/notebook/vault-journal-cleanup";
 import { decryptVaultField } from "../src/lib/vault-crypto";
 import type { JournalRecord } from "../src/features/notebook/vault-attachment-journal";
 const userId="11111111-1111-4111-8111-111111111111",noteId="22222222-2222-4222-8222-222222222222",transferId="33333333-3333-4333-8333-333333333333";
@@ -55,6 +55,27 @@ describe("linked encrypted note copies",()=>{
   });
 });
 
+describe("read-only verification of committed snapshots",()=>{
+  test("verifies even after source changes, without writes or local cleanup",async()=>{
+    const f=await fixture();
+    await startLinkedNoteCopy(f.context,f.key,f.p);
+    f.note.content="new source";
+    f.p.source.readNote=async()=>{throw Error("source unavailable");};
+    const before={uploads:f.state.uploads,commits:f.state.commits,record:[...f.records.values()][0],entry:f.state.entry,body:f.state.stored};
+    expect(await verifyCommittedJournal(userId,noteId,transferId,f.key,f.journal,f.p.registry,f.p.storage,()=>f.state.active)).toEqual({verifiedFileCount:1});
+    expect(f.state.uploads).toBe(before.uploads);expect(f.state.commits).toBe(before.commits);
+    expect([...f.records.values()][0]).toBe(before.record);expect(f.state.entry).toBe(before.entry);expect(f.state.stored).toBe(before.body);
+  });
+  test("cannot treat missing commit or damaged ciphertext as verified",async()=>{
+    const f=await fixture();f.state.fail=true;
+    await expect(startLinkedNoteCopy(f.context,f.key,f.p)).rejects.toThrow();
+    await expect(verifyCommittedJournal(userId,noteId,transferId,f.key,f.journal,f.p.registry,f.p.storage,()=>f.state.active)).rejects.toThrow();
+    f.state.fail=false;await resumeLinkedNoteCopy(userId,transferId,f.key,f.p);
+    f.state.stored=new Blob([new Uint8Array([1])]);
+    await expect(verifyCommittedJournal(userId,noteId,transferId,f.key,f.journal,f.p.registry,f.p.storage,()=>f.state.active)).rejects.toThrow();
+    expect(f.records.size).toBe(1);expect(f.state.uploads).toBe(1);expect(f.state.commits).toBe(2);
+  });
+});
 describe("safe local journal cleanup",()=>{
   test("cleans only verified committed staging, even if the original note changed",async()=>{
     const {key,context,note,state,p,journal,records}=await fixture();
