@@ -41,6 +41,11 @@ export function PenCalibration({response,width,disabled,onResponse}:Props){
    <dt>أعلى ضغط</dt><dd>{Math.round(stats.max*100)}%</dd>
    <dt>متوسط الضغط</dt><dd>{Math.round(stats.mean*100)}%</dd>
   </dl>:<p role="status" className="text-xs">لم تُلتقط عينات ضغط من قلم إلكتروني بعد. استخدم قلمًا رقميًا يدعم الضغط.</p>}
+  {stats&&<p role="status" className="text-xs text-muted-foreground">
+   {stats.count<5?"اجمع خمس عينات على الأقل بالضغط الخفيف ثم القوي قبل تقييم استجابة القلم.":
+    stats.max-stats.min<.05?"لم يظهر تغير واضح في الضغط؛ قد لا يدعم القلم حساسية الضغط أو قد لا يرسل المتصفح قراءات متغيرة.":
+    "تم رصد تغير في ضغط القلم. يمكنك الآن ضبط منحنى السُمك ومقارنة المعاينة."}
+  </p>}
   <label className="block text-xs">استجابة الاختبار {candidate.toFixed(1)}<input aria-label="استجابة ضغط الاختبار" className="block w-full" type="range" min={.5} max={1.5} step={.1} value={candidate} disabled={disabled||active} onChange={e=>setCandidate(Number(e.target.value))}/></label>
   <div aria-label="معاينة درجات الضغط" className="space-y-1">{[.1,.5,.9].map(p=><div key={p} className="flex items-center gap-2 text-xs"><span className="w-10">{p*100}%</span><svg aria-hidden="true" viewBox="0 0 160 18" className="h-5 flex-1"><path d="M8 9 H152" stroke="currentColor" strokeLinecap="round" strokeWidth={width*pressureWidthFactor(p,candidate)}/></svg></div>)}</div>
   <div className="flex flex-wrap gap-2">
