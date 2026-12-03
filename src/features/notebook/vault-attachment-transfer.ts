@@ -1,4 +1,4 @@
-import { encryptAttachments, decryptAttachments, type AttachmentContext, type AttachmentInput } from "./vault-attachments";
+import { encryptAttachments, decryptAttachments, clearAttachmentBytes, type AttachmentContext, type AttachmentInput } from "./vault-attachments";
 import { encodeAttachmentPackage, decodeAttachmentPackage, MAX_VAULT_PACKAGE_BYTES } from "./vault-attachment-format";
 
 export const VAULT_ATTACHMENT_BUCKET = "vault-attachment-packages";
@@ -49,7 +49,7 @@ export async function uploadAndVerifyAttachmentPackage(
   await port.assertActive();
   const expected = await readBody(body);
   // Do not upload an invalid or foreign prepared package.
-  await decryptAttachments(decodeAttachmentPackage(expected), context, key);
+  clearAttachmentBytes(await decryptAttachments(decodeAttachmentPackage(expected), context, key));
   await port.assertActive();
   let stored = await port.download(path);
   await port.assertActive();
@@ -68,8 +68,10 @@ export async function uploadAndVerifyAttachmentPackage(
   const actual = await readBody(stored);
   if (!sameBytes(expected, actual)) throw new Error("تعارض في الحزمة المخزنة؛ لم تُستبدل ولم يُحذف الأصل.");
   const recovered = await decryptAttachments(decodeAttachmentPackage(actual), context, key);
-  await port.assertActive();
-  return { path, verifiedFileCount: recovered.length };
+  try {
+    await port.assertActive();
+    return { path, verifiedFileCount: recovered.length };
+  } finally { clearAttachmentBytes(recovered); }
 }
 
 /** Authenticated recovery of a complete saved package. The caller must discard
@@ -84,6 +86,6 @@ export async function recoverAttachmentPackage(
   await port.assertActive();
   if (!stored) throw new Error("حزمة المرفقات غير موجودة.");
   const files = await decryptAttachments(decodeAttachmentPackage(await readBody(stored)), snapshot, key);
-  await port.assertActive();
-  return files;
+  try { await port.assertActive(); return files; }
+  catch(error) { clearAttachmentBytes(files); throw error; }
 }
