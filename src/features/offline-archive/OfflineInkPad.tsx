@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState,type PointerEvent as ReactPointerEvent} from "react";
+import {Pen,Highlighter,Eraser,MousePointer2,Sticker,Undo2,Redo2} from "lucide-react";
 import {appendInkSamples,type CaptureSample} from "@/features/notebook/ink-capture";
 import {InkMark,SavedInkLayer} from "@/features/notebook/InkMark";
 import {pageLayout,paperStyle} from "@/features/notebook/page-layout";
@@ -12,6 +13,7 @@ import type {InkStroke,NotebookPage,PageSticker} from "@/features/notebook/model
 type Props={paper:NotebookPage;strokes:InkStroke[];onChange:(strokes:InkStroke[])=>void;disabled:boolean;onDrawing:(drawing:boolean)=>void;showArtwork?:boolean;onStickerChange?:(next:PageSticker[])=>void};
 type Gesture={pointerId:number;kind:"draw";stroke:InkStroke}|{pointerId:number;kind:"erase";last:Point;preview:InkStroke[];radius:number;mode:"segment"|"stroke";failed:boolean}|{pointerId:number;kind:"move";source:InkStroke[];ids:Set<string>;start:Point;preview:InkStroke[];moved:boolean;toggleOff:string|null;radius:number}|{pointerId:number;kind:"sticker";source:PageSticker[];sticker:PageSticker;start:Point;preview:PageSticker[]};
 const control="min-h-11 rounded-lg border border-border bg-background px-3 disabled:opacity-40";
+const toolControl=control+" inline-flex items-center justify-center gap-2 aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary";
 const EMPTY_STICKERS:PageSticker[]=[];
 const marks=(strokes:InkStroke[])=>({strokes,stickers:EMPTY_STICKERS});
 const stamp=(event:PointerEvent)=>Math.max(0,Math.round(event.timeStamp));
@@ -22,7 +24,13 @@ function capture(event:PointerEvent,rect:DOMRect):CaptureSample{
 /** New-page drawing only. No network or plaintext persistence. One complete
  * gesture is one bounded history entry; cancelled erasures never commit. */
 export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArtwork=false,onStickerChange}:Props){
- const [tool,setTool]=useState<InkStroke["tool"]|"eraser"|"select"|"sticker">("pen"),[color,setColor]=useState("#293648"),[width,setWidth]=useState(4);
+ const [tool,setTool]=useState<InkStroke["tool"]|"eraser"|"select"|"sticker">("pen");
+ const [presets,setPresets]=useState({pen:{color:"#293648",width:4},highlighter:{color:"#f2c94c",width:16}});
+ const [penOnly,setPenOnly]=useState(false);
+ const presetKey=tool==="highlighter"?"highlighter":"pen";
+ const {color,width}=presets[presetKey];
+ const setColor=(value:string)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],color:value}}));
+ const setWidth=(value:number)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],width:value}}));
  const [eraser,setEraser]=useState<"segment"|"stroke">("segment"),[eraserWidth,setEraserWidth]=useState(20);
  const [live,setLive]=useState<InkStroke|null>(null),[warning,setWarning]=useState("");
  const [preview,setPreview]=useState<InkStroke[]|null>(null),[drawing,setDrawing]=useState(false);
@@ -121,7 +129,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
   }
  };
  const start=(e:ReactPointerEvent<SVGSVGElement>)=>{
-  if(disabled||gesture.current||!e.isPrimary||e.button!==0||((tool==="pen"||tool==="highlighter")&&strokes.length>=350))return;
+  if(disabled||gesture.current||!e.isPrimary||e.button!==0||(penOnly&&e.pointerType!=="pen")||((tool==="pen"||tool==="highlighter")&&strokes.length>=350))return;
   const rect=e.currentTarget.getBoundingClientRect();if(!rect.width||!rect.height)return;
   const sample=capture(e.nativeEvent,rect);
   if(!sample.point.every(Number.isFinite)||!Number.isSafeInteger(sample.time))return;
@@ -213,13 +221,24 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
   }else if(!current.failed)commit(current.preview);
  };
  const blocked=disabled||drawing;
- return <section aria-label="رسم الصفحة المحلية" className="space-y-2">
-  <div className="flex flex-wrap items-center gap-2">
-   <button type="button" className={control} aria-pressed={tool==="pen"} disabled={blocked} onClick={()=>{setTool("pen");setWidth(4);setColor("#293648");}}>قلم محلي</button>
-   <button type="button" className={control} aria-pressed={tool==="highlighter"} disabled={blocked} onClick={()=>{setTool("highlighter");setWidth(16);setColor("#f2c94c");}}>تمييز محلي</button>
-   <button type="button" className={control} aria-pressed={tool==="eraser"} disabled={blocked} onClick={()=>setTool("eraser")}>ممحاة محلية</button>
-   <button type="button" className={control} aria-pressed={tool==="select"} disabled={blocked} onClick={()=>{setTool("select");setWarning("");}}>تحديد محلي</button>
-   {onStickerChange&&<button type="button" className={control} aria-pressed={tool==="sticker"} disabled={blocked} onClick={()=>{setTool("sticker");setWarning("");}}>سحب الملصقات محليًا</button>}
+ return <section aria-label="رسم الصفحة المحلية" className="min-w-0 space-y-2">
+  <div className="space-y-2 rounded-xl border border-border p-2">
+   <div className="flex flex-wrap items-center justify-between gap-2">
+    <div role="group" aria-label="أدوات الرسم المحلي" className="flex flex-wrap gap-1">
+   <button type="button" className={toolControl} aria-pressed={tool==="pen"} aria-label="قلم محلي" title="قلم محلي" disabled={blocked} onClick={()=>setTool("pen")}><Pen className="size-5" aria-hidden="true"/><span className="hidden sm:inline">قلم</span></button>
+   <button type="button" className={toolControl} aria-pressed={tool==="highlighter"} aria-label="تمييز محلي" title="تمييز محلي" disabled={blocked} onClick={()=>setTool("highlighter")}><Highlighter className="size-5" aria-hidden="true"/><span className="hidden sm:inline">تمييز</span></button>
+   <button type="button" className={toolControl} aria-pressed={tool==="eraser"} aria-label="ممحاة محلية" title="ممحاة محلية" disabled={blocked} onClick={()=>setTool("eraser")}><Eraser className="size-5" aria-hidden="true"/><span className="hidden sm:inline">ممحاة</span></button>
+   <button type="button" className={toolControl} aria-pressed={tool==="select"} aria-label="تحديد محلي" title="تحديد محلي" disabled={blocked} onClick={()=>{setTool("select");setWarning("");}}><MousePointer2 className="size-5" aria-hidden="true"/><span className="hidden sm:inline">تحديد</span></button>
+   {onStickerChange&&<button type="button" className={toolControl} aria-pressed={tool==="sticker"} aria-label="سحب الملصقات محليًا" title="سحب الملصقات محليًا" disabled={blocked} onClick={()=>{setTool("sticker");setWarning("");}}><Sticker className="size-5" aria-hidden="true"/><span className="hidden sm:inline">ملصقات</span></button>}
+    </div>
+    <div role="group" aria-label="سجل الرسم المحلي" className="flex gap-1">
+     <button type="button" className={toolControl} aria-label="تراجع محلي" title="تراجع محلي" disabled={blocked||tool==="sticker"||!history.current.canUndo(paper.id)} onClick={undo}><Undo2 className="size-5" aria-hidden="true"/></button>
+     <button type="button" className={toolControl} aria-label="إعادة محلية" title="إعادة محلية" disabled={blocked||tool==="sticker"||!history.current.canRedo(paper.id)} onClick={redo}><Redo2 className="size-5" aria-hidden="true"/></button>
+    </div>
+   </div>
+   <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={penOnly} disabled={blocked} onChange={e=>setPenOnly(e.target.checked)}/>استخدام القلم الإلكتروني فقط</label>
+   {penOnly&&<p className="text-xs text-muted-foreground">تُرفض اللمسات والفأرة على سطح الرسم؛ ألغِ الخيار للعودة للرسم بالإصبع أو الفأرة.</p>}
+   <div aria-label="إعدادات الأداة الحالية" className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
    {tool==="sticker"?<p className="w-full text-xs text-muted-foreground">اسحب الملصق مباشرة داخل الورقة. لا يتغير الحبر، وتلغى الحركة عند انقطاع اللمس.</p>:tool==="select"?<>
     <label className="flex items-center gap-2 min-h-11"><input type="checkbox" checked={multiple} disabled={blocked} onChange={e=>{setMultiple(e.target.checked);if(!e.target.checked)setSelection(selected?new Set([selected.id]):new Set());}}/>تحديد متعدد</label>
     {multiple?<div className="w-full space-y-2">
@@ -238,10 +257,9 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
     <label>اللون <input aria-label="لون القلم المحلي" type="color" value={color} disabled={blocked} onChange={e=>setColor(e.target.value)}/></label>
     <label>السُمك {width}<input className="block" aria-label="سمك القلم المحلي" type="range" min={tool==="pen"?1:4} max={tool==="pen"?10:40} value={width} disabled={blocked} onChange={e=>setWidth(Number(e.target.value))}/></label>
    </>}
-   <button type="button" className={control} disabled={blocked||tool==="sticker"||!history.current.canUndo(paper.id)} onClick={undo}>تراجع محلي</button>
-   <button type="button" className={control} disabled={blocked||tool==="sticker"||!history.current.canRedo(paper.id)} onClick={redo}>إعادة محلية</button>
+   </div>
   </div>
-  <div ref={sheet} className="relative mx-auto w-full max-w-xl overflow-hidden rounded-xl border border-border" style={{...paperStyle(paper),aspectRatio:layout.width+"/"+layout.height}}>
+  <div ref={sheet} className="relative mx-auto w-full max-w-2xl overflow-hidden rounded-xl border border-border" style={{...paperStyle(paper),aspectRatio:layout.width+"/"+layout.height}}>
    {showArtwork?<div className="pointer-events-none absolute inset-0 select-none overflow-hidden" aria-label="محتوى الصفحة المحفوظ للمعاينة" inert>
      {sheetWidth>0&&<div className="absolute left-0 top-0 origin-top-left" style={{transform:"scale("+sheetWidth/layout.width+")"}}><PageArtwork page={{...paper,strokes:[],stickers:stickerPreview??paper.stickers}} remoteImages={false} allowLinks={false}/></div>}
    </div>:<div className="pointer-events-none absolute inset-0"><PaperGuides page={paper} preview/></div>}
@@ -250,7 +268,7 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
     <SavedInkLayer strokes={preview??strokes} aspect={layout.aspect} selected={tool==="select"?selectedIds:undefined}/>{live&&<InkMark stroke={live} aspect={layout.aspect}/>}
    </svg>
   </div>
-  <p className="text-xs text-muted-foreground">المسارات المكتملة: {strokes.length} / 350 · القلم أو الإصبع. لا يُحفظ الرسم حتى تأكيد الحفظ المشفّر. قد تُزال خطوات التراجع القديمة عند بلوغ حد الذاكرة.</p>
+  <p className="text-xs text-muted-foreground">المسارات المكتملة: {strokes.length} / 350 · {penOnly?"القلم الإلكتروني فقط":"القلم أو الإصبع أو الفأرة"}. لا يُحفظ الرسم حتى تأكيد الحفظ المشفّر. قد تُزال خطوات التراجع القديمة عند بلوغ حد الذاكرة.</p>
   {warning&&<p role="status">{warning}</p>}
   {strokes.length>=350&&<p role="status">بلغت صفحة الرسم الحد الأقصى للمسارات.</p>}
  </section>;
