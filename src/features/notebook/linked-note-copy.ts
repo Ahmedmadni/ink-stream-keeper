@@ -5,7 +5,7 @@ import { prepareAttachmentPackage, uploadAndVerifyAttachmentPackage, type Attach
 import { savePreparedAttachment, readPreparedAttachment, type AttachmentJournalStore } from "./vault-attachment-journal";
 import { serializeLinkedVaultNoteCopy, parseVaultNoteCopy, type LinkedVaultNoteCopy } from "./vault-note";
 import { verifyStoredVaultNoteCopy, type EncryptedNoteCopyRow } from "./verify-vault-copy";
-import type { AttachmentContext } from "./vault-attachments";
+import { clearAttachmentBytes, type AttachmentContext } from "./vault-attachments";
 
 export type CopyReference = { transferId: string; vaultEntryId: string; size: number; sha256: string; createdAt: string };
 export type CommittedCopy = { row: EncryptedNoteCopyRow; reference: CopyReference };
@@ -26,7 +26,7 @@ export async function startLinkedNoteCopy(context:AttachmentContext,key:CryptoKe
   const ctx={...context};
   await active(p);
   const source=await captureAttachmentSource(ctx.userId,ctx.noteId,p.source);
-  const prepared=await prepareAttachmentPackage(source.files,ctx,key);
+  const prepared=await (async()=>{try{return await prepareAttachmentPackage(source.files,ctx,key);}finally{clearAttachmentBytes(source.files);}})();
   await savePreparedAttachment(prepared,source.revision,key,p.journal,()=>active(p));
   return resumeLinkedNoteCopy(ctx.userId,ctx.transferId,key,p);
 }
@@ -36,6 +36,7 @@ export async function resumeLinkedNoteCopy(userId:string,transferId:string,key:C
   const {prepared,sourceRevision}=await readPreparedAttachment(userId,transferId,key,p.journal,()=>active(p));
   const ctx=prepared.context;
   const source=await captureAttachmentSource(userId,ctx.noteId,p.source);
+  clearAttachmentBytes(source.files);
   if(source.revision!==sourceRevision)conflict();
   const verified=await uploadAndVerifyAttachmentPackage(prepared,key,p.storage);
   if(verified.verifiedFileCount!==source.files.length)conflict();
@@ -64,6 +65,7 @@ export async function resumeLinkedNoteCopy(userId:string,transferId:string,key:C
     const row:EncryptedNoteCopyRow={id:transferId,user_id:userId,label:labelCt,username,url,notes,password_iv:enc.iv,password_ct:enc.ct};
     const reference:CopyReference={transferId,vaultEntryId:transferId,size:metadata.size,sha256,createdAt:copy.copiedAt};
     const finalSource=await captureAttachmentSource(userId,ctx.noteId,p.source);
+    clearAttachmentBytes(finalSource.files);
     if(finalSource.revision!==sourceRevision)conflict();
     await active(p);
     try { await p.registry.commit(row,reference); } catch { /* ambiguous response: only read-back proves commit */ }
@@ -71,6 +73,7 @@ export async function resumeLinkedNoteCopy(userId:string,transferId:string,key:C
     await verify(await p.registry.read(transferId));
   }
   const final=await captureAttachmentSource(userId,ctx.noteId,p.source);
+  clearAttachmentBytes(final.files);
   if(final.revision!==sourceRevision)conflict();
   await active(p);
   return {entryId:transferId,verifiedFileCount:metadata.count};

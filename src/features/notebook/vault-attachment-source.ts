@@ -1,4 +1,4 @@
-import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_COUNT, type AttachmentInput, type AttachmentContext } from "./vault-attachments";
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_COUNT, clearAttachmentBytes, type AttachmentInput, type AttachmentContext } from "./vault-attachments";
 import { attachmentPackagePath, prepareAttachmentPackage, type PreparedAttachmentPackage } from "./vault-attachment-transfer";
 
 export type SourceNote = { id: string; user_id: string; updated_at: string; title: string; content: string };
@@ -54,31 +54,35 @@ export async function captureAttachmentSource(userId: string, noteId: string, po
   const first = await readInventory(userId,noteId,port);
   const files: AttachmentInput[] = [];
   const hashes: string[] = [];
+  try {
   for (const a of first.attachments) {
     await port.assertActive();
     const blob = await port.download(a.storage_path,a.size_bytes);
     await port.assertActive();
     if (!(blob instanceof Blob) || blob.size !== a.size_bytes) fail();
     const bytes = await blob.arrayBuffer();
-    hashes.push(await digest(bytes));
     files.push({id:a.id,name:a.name,mime:a.mime_type,bytes});
+    hashes.push(await digest(bytes));
   }
   const last = await readInventory(userId,noteId,port);
   if (last.metadata !== first.metadata) fail();
   const revision = await digest(encoder.encode(JSON.stringify(["memoflow-source-v1",first.metadata,hashes])));
   await port.assertActive();
   return { note:first.note, files, revision };
+  } catch(error) { clearAttachmentBytes(files); throw error; }
 }
 
 export async function prepareVerifiedSource(context: AttachmentContext,key:CryptoKey,port:SourceInventoryPort): Promise<{prepared:PreparedAttachmentPackage;sourceRevision:string;note:SourceNote}> {
   const snapshot={...context};
   const source=await captureAttachmentSource(snapshot.userId,snapshot.noteId,port);
-  const prepared=await prepareAttachmentPackage(source.files,snapshot,key);
-  await port.assertActive();
-  return {prepared,sourceRevision:source.revision,note:source.note};
+  try {
+    const prepared=await prepareAttachmentPackage(source.files,snapshot,key);
+    await port.assertActive();
+    return {prepared,sourceRevision:source.revision,note:source.note};
+  } finally { clearAttachmentBytes(source.files); }
 }
 export async function assertAttachmentSourceRevision(userId:string,noteId:string,revision:string,port:SourceInventoryPort):Promise<void> {
   const current=await captureAttachmentSource(userId,noteId,port);
-  if (current.revision!==revision) fail();
-  await port.assertActive();
+  try { if (current.revision!==revision) fail(); await port.assertActive(); }
+  finally { clearAttachmentBytes(current.files); }
 }
