@@ -29,5 +29,16 @@ final class HandwritingInput {
             }
         }
     }
+    static void validatePreContext(String value) {
+        if (value == null) return;
+        if (value.codePointCount(0, value.length()) > 20)
+            throw new IllegalArgumentException("السياق السابق يجب ألا يتجاوز 20 حرفًا.");
+        for (int i = 0; i < value.length();) {
+            int codePoint = value.codePointAt(i);
+            if (Character.isISOControl(codePoint))
+                throw new IllegalArgumentException("السياق السابق يحتوي على محارف غير صالحة.");
+            i += Character.charCount(codePoint);
+        }
+    }
     private HandwritingInput() {}
 }
