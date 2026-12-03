@@ -4,6 +4,7 @@ import {appendInkSamples,type CaptureSample} from "@/features/notebook/ink-captu
 import {LiveInkMark,SavedInkLayer} from "@/features/notebook/InkMark";
 import {stabilizePen} from "@/features/notebook/pen-stabilizer";
 import {defaultPenPreferences,loadPenPreferences,savePenPreferences,clearPenPreferences} from "./pen-preferences";
+import {defaultFavoritePens,loadFavoritePens,saveFavoritePens,type FavoritePen} from "./pen-favorites";
 import {pageLayout,paperStyle} from "@/features/notebook/page-layout";
 import {PaperGuides} from "@/features/notebook/PaperGuides";
 import {PageArtwork} from "@/features/notebook/PageArtwork";
@@ -37,6 +38,24 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
  const setWidth=(value:number)=>setPresets(previous=>({...previous,[presetKey]:{...previous[presetKey],width:value}}));
  const [eraser,setEraser]=useState<"segment"|"stroke">(initial.eraser),[eraserWidth,setEraserWidth]=useState(initial.eraserWidth);
  const [preferenceStatus,setPreferenceStatus]=useState("");
+ const [favorites,setFavorites]=useState(()=>{try{return loadFavoritePens(window.localStorage);}catch{return defaultFavoritePens();}});
+ const [favoriteSlot,setFavoriteSlot]=useState(0),[favoriteStatus,setFavoriteStatus]=useState("");
+ const applyFavorite=(favorite:FavoritePen)=>{
+  setTool(favorite.tool);setPresets(previous=>({...previous,[favorite.tool]:{color:favorite.color,width:favorite.width}}));
+  if(favorite.tool==="pen"){setStrength(favorite.strength);setPressureResponse(favorite.pressureResponse);}
+ };
+ const updateFavorites=(next:Array<FavoritePen|null>,message:string)=>{
+  try{saveFavoritePens(window.localStorage,next);setFavorites(next);setFavoriteStatus(message);}
+  catch{setFavoriteStatus("تعذر حفظ حقيبة الأقلام على هذا الجهاز.");}
+ };
+ const storeFavorite=()=>{
+  if(tool!=="pen"&&tool!=="highlighter")return;
+  const favorite:FavoritePen=tool==="pen"?{tool,color,width,strength,pressureResponse}:{tool,color,width};
+  const next=favorites.map((value,index)=>index===favoriteSlot?favorite:value);
+  updateFavorites(next,"حُفظ القلم المفضل في الخانة "+(favoriteSlot+1)+".");
+ };
+ const removeFavorite=()=>updateFavorites(favorites.map((value,index)=>index===favoriteSlot?null:value),"أُفرغت الخانة المحددة.");
+
  const savePreferences=()=>{try{savePenPreferences(window.localStorage,{version:1,...presets,strength,pressureResponse,eraser,eraserWidth});setPreferenceStatus("حُفظت إعدادات الأدوات على هذا الجهاز.");}catch{setPreferenceStatus("تعذر حفظ إعدادات الأدوات على هذا الجهاز.");}};
  const resetPreferences=()=>{try{clearPenPreferences(window.localStorage);const value=defaultPenPreferences();setPresets({pen:value.pen,highlighter:value.highlighter});setStrength(value.strength);setPressureResponse(value.pressureResponse);setEraser(value.eraser);setEraserWidth(value.eraserWidth);setPenOnly(false);setPreferenceStatus("استُعيدت الإعدادات الافتراضية للأدوات.");}catch{setPreferenceStatus("تعذر مسح الإعدادات المحفوظة على هذا الجهاز.");}};
  const [live,setLive]=useState<InkStroke|null>(null),[warning,setWarning]=useState("");
@@ -246,6 +265,21 @@ export function OfflineInkPad({paper,strokes,onChange,disabled,onDrawing,showArt
    <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={penOnly} disabled={blocked} onChange={e=>setPenOnly(e.target.checked)}/>استخدام القلم الإلكتروني فقط</label>
    {penOnly&&<p className="text-xs text-muted-foreground">تُرفض اللمسات والفأرة على سطح الرسم؛ ألغِ الخيار للعودة للرسم بالإصبع أو الفأرة.</p>}
    <div className="flex flex-wrap items-center gap-2"><button type="button" className={control} disabled={blocked} onClick={savePreferences}>حفظ إعدادات الأدوات محليًا</button><button type="button" className={control} disabled={blocked} onClick={resetPreferences}>استعادة إعدادات الأدوات الافتراضية</button>{preferenceStatus&&<p role="status" className="w-full text-xs">{preferenceStatus}</p>}<p className="w-full text-xs text-muted-foreground">تُحفظ إعدادات اللون والسُمك والتثبيت والضغط والممحاة فقط على الجهاز. لا تُحفظ الكتابة أو بيانات الحساب ضمن الإعدادات، ولا يُفعّل وضع القلم فقط تلقائيًا.</p></div>
+   <section aria-label="حقيبة الأقلام المفضلة" className="space-y-2 border-t border-border pt-2">
+    <h4 className="text-xs font-semibold">الأقلام المفضلة</h4>
+    <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
+     {favorites.map((favorite,index)=><button key={index} type="button" className={toolControl+" min-w-0"} disabled={blocked||!favorite} aria-label={"استخدام القلم المفضل "+(index+1)} title={favorite?favorite.tool==="pen"?"قلم":"تمييز":"خانة فارغة"} onClick={()=>{if(favorite)applyFavorite(favorite);}}>
+      {favorite?<><span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-border" style={{backgroundColor:favorite.color}}/><span className="text-xs">{index+1} · {favorite.width}</span></>:<span className="text-xs">{index+1} · فارغ</span>}
+     </button>)}
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+     <label className="text-xs">خانة القلم المفضل<select aria-label="خانة القلم المفضل" className={control} value={favoriteSlot} disabled={blocked} onChange={e=>setFavoriteSlot(Number(e.target.value))}>{favorites.map((_,index)=><option key={index} value={index}>{index+1}</option>)}</select></label>
+     <button type="button" className={control} disabled={blocked||(tool!=="pen"&&tool!=="highlighter")} onClick={storeFavorite}>حفظ الأداة في الخانة</button>
+     <button type="button" className={control} disabled={blocked||!favorites[favoriteSlot]} onClick={removeFavorite}>إفراغ الخانة</button>
+    </div>
+    {favoriteStatus&&<p role="status" className="text-xs">{favoriteStatus}</p>}
+    <p className="text-xs text-muted-foreground">إعدادات الخانات محفوظة على الجهاز فقط. اختيار قلم مفضل يغير الأدوات الجديدة دون تعديل الرسم السابق.</p>
+   </section>
    <div aria-label="إعدادات الأداة الحالية" className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
    {tool==="sticker"?<p className="w-full text-xs text-muted-foreground">اسحب الملصق مباشرة داخل الورقة. لا يتغير الحبر، وتلغى الحركة عند انقطاع اللمس.</p>:tool==="select"?<>
     <label className="flex items-center gap-2 min-h-11"><input type="checkbox" checked={multiple} disabled={blocked} onChange={e=>{setMultiple(e.target.checked);if(!e.target.checked)setSelection(selected?new Set([selected.id]):new Set());}}/>تحديد متعدد</label>
