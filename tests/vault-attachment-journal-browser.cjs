@@ -68,7 +68,20 @@ const foreign = "55555555-5555-4555-8555-555555555555";
     assert.deepEqual(after.bytes,before.bytes);assert.equal(after.revision,"revision-secret");
     assert.deepEqual(after.ids,[transfer]);assert.deepEqual(after.otherIds,[foreign]);
     assert.equal(after.denied,true);assert.equal(after.locked,true);assert.equal(after.writes,1);
-    console.log("PASS: encrypted IndexedDB journal persists across Chromium restart; account discovery, duplicate protection, lock and retry.");
+    const cleanup=await page.evaluate(async ({owner,transfer})=>{
+      const store=globalThis.journalQA.browserAttachmentJournal;
+      const id=owner+"/"+transfer+".mfa";
+      const original=await store.get(id);
+      const bytes=new Uint8Array(await original.body.arrayBuffer());
+      bytes[bytes.length-1]^=1;
+      const wrong={...original,body:new Blob([bytes],{type:original.body.type})};
+      const rejected=await store.removeIfUnchanged(wrong);
+      const retained=await store.get(id);
+      const removed=await store.removeIfUnchanged(original);
+      return {rejected,retained:!!retained,removed,missing:!(await store.get(id))};
+    },{owner,transfer});
+    assert.deepEqual(cleanup,{rejected:false,retained:true,removed:true,missing:true});
+    console.log("PASS: encrypted IndexedDB journal persists across Chromium restart; account discovery, duplicate protection, lock, retry and exact-byte cleanup.");
   } finally {
     if(context)await context.close();
     if(server)await new Promise(done=>server.close(done));
