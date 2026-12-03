@@ -1,5 +1,6 @@
 import type { JournalRecord } from "./vault-attachment-journal";
 import type { CleanableAttachmentJournal } from "./vault-journal-cleanup";
+import { MAX_VAULT_PACKAGE_BYTES } from "./vault-attachment-format";
 
 const DB = "memoflow-vault-attachment-journal";
 const STORE = "prepared";
@@ -37,6 +38,9 @@ export const browserAttachmentJournal: CleanableAttachmentJournal = {
   async add(record) { await transact("readwrite", store => store.add(record)); },
   async get(id) { return transact<JournalRecord | undefined>("readonly", store => store.get(id)); },
   async removeIfUnchanged(expected) {
+    if(!(expected.body instanceof Blob)||expected.body.size>MAX_VAULT_PACKAGE_BYTES)return false;
+    // Read the expected immutable Blob before opening the transaction.
+    const bytes=new Uint8Array(await expected.body.arrayBuffer());
     const db=await openDB();
     return new Promise<boolean>((resolve,reject)=>{
       try{
@@ -45,11 +49,25 @@ export const browserAttachmentJournal: CleanableAttachmentJournal = {
         const req=store.get(expected.id);
         req.onsuccess=()=>{
           const current=req.result as JournalRecord|undefined;
-          if(current&&current.version===expected.version&&current.userId===expected.userId&&current.transferId===expected.transferId&&
-            current.id===expected.id&&current.iv===expected.iv&&current.ct===expected.ct&&current.body instanceof Blob&&
-            current.body.size===expected.body.size&&current.body.type===expected.body.type){
-            store.delete(expected.id);removed=true;
-          }
+          if(!current||current.version!==expected.version||current.userId!==expected.userId||current.transferId!==expected.transferId||
+            current.id!==expected.id||current.iv!==expected.iv||current.ct!==expected.ct||!(current.body instanceof Blob)||
+            current.body.size!==bytes.length||current.body.type!==expected.body.type)return;
+          // Blob I/O is asynchronous. Keep this readwrite transaction alive
+          // with requests, so a competing writer cannot replace the record
+          // between the byte comparison and deletion.
+          let equal:boolean|undefined,failed=false;
+          const deadline=Date.now()+15000;
+          void current.body.arrayBuffer().then(buffer=>{
+            const actual=new Uint8Array(buffer);
+            equal=actual.length===bytes.length&&actual.every((value,index)=>value===bytes[index]);
+          }).catch(()=>{failed=true;});
+          const check=()=>{
+            if(failed||Date.now()>deadline){tx.abort();return;}
+            if(equal===false)return;
+            if(equal===true){store.delete(expected.id);removed=true;return;}
+            store.getKey(expected.id).onsuccess=check;
+          };
+          check();
         };
         tx.oncomplete=()=>{db.close();resolve(removed);};
         tx.onabort=()=>{db.close();reject(tx.error??Error("Local cleanup failed"));};
