@@ -1,9 +1,9 @@
 import {z} from "zod";
 export const FAVORITE_PENS_KEY="memoflow.offline-favorite-pens.v1";
 export const FAVORITE_PEN_COUNT=4;
-const common={color:z.string().regex(/^#[0-9a-fA-F]{6}$/)};
+const common={color:z.string().regex(/^#[0-9a-fA-F]{6}$/),opacity:z.number().finite().min(.1).max(1).optional()};
 const favoriteSchema=z.discriminatedUnion("tool",[
- z.object({tool:z.literal("pen"),...common,width:z.number().int().min(1).max(10),strength:z.number().finite().min(0).max(1),pressureResponse:z.number().finite().min(.5).max(1.5)}).strict(),
+ z.object({tool:z.literal("pen"),...common,width:z.number().int().min(1).max(10),strength:z.number().finite().min(0).max(1),pressureResponse:z.number().finite().min(.5).max(1.5),brush:z.literal("pencil").optional()}).strict(),
  z.object({tool:z.literal("highlighter"),...common,width:z.number().int().min(4).max(40)}).strict()
 ]);
 export type FavoritePen=z.infer<typeof favoriteSchema>;
