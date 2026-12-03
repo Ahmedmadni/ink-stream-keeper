@@ -914,7 +914,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           </div>
           {dockAvailable&&<button type="button" aria-label="لوحة أدوات جانبية" aria-pressed={dockRequested} className={controlCls(dockRequested)+" w-full"} onClick={()=>{finish();setDockRequested(v=>!v);}}><Layers className="size-4"/>{dockRequested?"إرجاع الأدوات للأعلى":"عرض الأدوات بجانب الورقة"}</button>}
           <div className="flex items-center justify-between gap-2">
-            <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenSettingsOpen(v=>!v);}}>
+            <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenCalibrationOpen(false);setPenSettingsOpen(v=>!v);}}>
               <Brush className="size-4" aria-hidden="true"/>{penSettingsOpen?"طي إعدادات القلم":"إعدادات القلم"}
             </button>
             <div className="flex shrink-0 items-center gap-1"><InkColorPalette key={(preferenceScope??"local")+":"+(inkMode==="highlighter"?"marker":"pen")} scope={preferenceScope} tool={inkMode==="highlighter"?"highlighter":"pen"} value={inkMode==="highlighter"?markerColor:penColor} onChange={color=>{finish();if(inkMode==="highlighter")setMarkerColor(color);else setPenColor(color);}}/></div>
