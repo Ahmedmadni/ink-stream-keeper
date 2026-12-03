@@ -27,6 +27,27 @@ describe("authoritative vault attachment source inventory",()=>{
     expect(prepared.sourceRevision).toBe(first.revision);
     expect(await decryptAttachments(decodeAttachmentPackage(await prepared.prepared.body.arrayBuffer()),context,key)).toEqual(first.files);
   });
+  test("clears owned downloaded buffers after failed capture and revision-only verification",async()=>{
+    const {note,port}=fixture();
+    const buffers:ArrayBuffer[]=[];
+    port.download=async()=>{
+      const bytes=new Uint8Array([1,2]).buffer;
+      buffers.push(bytes);
+      const blob=new Blob([bytes]);
+      Object.defineProperty(blob,"arrayBuffer",{value:async()=>bytes});
+      return blob;
+    };
+    const first=await captureAttachmentSource(userId,noteId,port);
+    expect(first.files.map(f=>Array.from(new Uint8Array(f.bytes)))).toEqual([[1,2],[1,2]]);
+    buffers.length=0;
+    await assertAttachmentSourceRevision(userId,noteId,first.revision,port);
+    expect(buffers.map(b=>Array.from(new Uint8Array(b)))).toEqual([[0,0],[0,0]]);
+    buffers.length=0;
+    const read=port.readNote;let reads=0;
+    port.readNote=async()=>{if(++reads===2)note.title="changed";return read();};
+    await expect(captureAttachmentSource(userId,noteId,port)).rejects.toThrow();
+    expect(buffers.map(b=>Array.from(new Uint8Array(b)))).toEqual([[0,0],[0,0]]);
+  });
   test("detects same-size byte changes without updated_at changes",async()=>{
     const {state,port}=fixture();
     const first=await captureAttachmentSource(userId,noteId,port);
