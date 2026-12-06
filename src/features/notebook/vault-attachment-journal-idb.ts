@@ -4,6 +4,19 @@ import { MAX_VAULT_PACKAGE_BYTES } from "./vault-attachment-format";
 
 const DB = "memoflow-vault-attachment-journal";
 const STORE = "prepared";
+// Account-scoped logical ciphertext limit, not a promise of physical disk use.
+export const MAX_LOCAL_TRANSFER_COUNT=32;
+export const MAX_LOCAL_TRANSFER_BYTES=64*1024*1024;
+function accountRange(userId:string){
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(userId))throw Error("Invalid journal account");
+  return IDBKeyRange.bound(userId+"/",userId+"0",false,true);
+}
+function recordBytes(record:JournalRecord){
+  if(!(record.body instanceof Blob)||record.body.size>MAX_VAULT_PACKAGE_BYTES||
+    typeof record.iv!=="string"||record.iv.length!==16||
+    typeof record.ct!=="string"||record.ct.length>4096)throw Error("Invalid journal record");
+  return record.body.size+2*(record.iv.length+record.ct.length);
+}
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") { reject(new Error("التخزين المحلي غير متاح.")); return; }
@@ -37,15 +50,36 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
 export const browserAttachmentJournal: CleanableAttachmentJournal = {
   async add(record,isActive=()=>true) {
     if(!isActive())throw Error("أُغلقت جلسة الخزنة.");
+    const range=accountRange(record.userId);
+    if(record.id!==record.userId+"/"+record.transferId+".mfa")throw Error("Invalid journal identity");
+    const incoming=recordBytes(record);
     const db=await openDB();
     if(!isActive()){db.close();throw Error("أُغلقت جلسة الخزنة.");}
     return new Promise<void>((resolve,reject)=>{
       try{
         const tx=db.transaction(STORE,"readwrite");
         tx.oncomplete=()=>{db.close();resolve();};
-        tx.onabort=()=>{db.close();reject(tx.error??Error("لم يُحفظ سجل النقل."));};
-        const request=tx.objectStore(STORE).add(record);
-        request.onsuccess=()=>{if(!isActive())tx.abort();};
+        let failure:Error|undefined;
+        tx.onabort=()=>{db.close();reject(failure??tx.error??Error("لم يُحفظ سجل النقل."));};
+        const store=tx.objectStore(STORE);
+        let count=0,total=incoming;
+        const scan=store.openCursor(range);
+        const stop=(message:string)=>{failure=Error(message);tx.abort();};
+        scan.onsuccess=()=>{
+          if(!isActive()){stop("أُغلقت جلسة الخزنة.");return;}
+          const cursor=scan.result;
+          if(cursor){
+            // A duplicate must never replace an existing record.
+            if(cursor.primaryKey===record.id){stop("سجل النقل موجود بالفعل؛ لم يُستبدل.");return;}
+            try{total+=recordBytes(cursor.value as JournalRecord);}catch{stop("تعذر احتساب مساحة سجل النقل المحلي.");return;}
+            count++;
+            if(count>=MAX_LOCAL_TRANSFER_COUNT||total>MAX_LOCAL_TRANSFER_BYTES){stop("بلغت سجلات النقل حد التخزين المحلي. تحقق من النسخ المحفوظة ونظّف السجلات المؤكدة فقط.");return;}
+            cursor.continue();
+            return;
+          }
+          const request=store.add(record);
+          request.onsuccess=()=>{if(!isActive())stop("أُغلقت جلسة الخزنة.");};
+        };
       }catch(error){db.close();reject(error);}
     });
   },
