@@ -47,6 +47,30 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
     } catch (error) { db.close(); reject(error); }
   });
 }
+/** Read-only logical usage for the current account; does not decrypt metadata. */
+export async function readJournalUsage(userId:string,assertActive:()=>Promise<void>){
+  await assertActive();
+  const range=accountRange(userId);
+  const db=await openDB();
+  const usage=await new Promise<{count:number;bytes:number}>((resolve,reject)=>{
+    try{
+      const tx=db.transaction(STORE,"readonly");
+      let count=0,bytes=0,failure:unknown;
+      tx.oncomplete=()=>{db.close();resolve({count,bytes});};
+      tx.onabort=()=>{db.close();reject(failure??tx.error??Error("تعذر احتساب مساحة السجلات."));};
+      const scan=tx.objectStore(STORE).openCursor(range);
+      scan.onsuccess=()=>{
+        const cursor=scan.result;
+        if(!cursor)return;
+        try{bytes+=recordBytes(cursor.value as JournalRecord);count++;cursor.continue();}
+        catch(error){failure=error;tx.abort();}
+      };
+    }catch(error){db.close();reject(error);}
+  });
+  await assertActive();
+  return usage;
+}
+
 export const browserAttachmentJournal: CleanableAttachmentJournal = {
   async add(record,isActive=()=>true) {
     if(!isActive())throw Error("أُغلقت جلسة الخزنة.");
