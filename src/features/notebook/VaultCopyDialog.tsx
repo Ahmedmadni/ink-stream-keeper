@@ -118,7 +118,10 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
     try{
       const key=vaultSession.requireKey(userId);
       const p=createLinkedCopyPorts(userId,key,active);
-      await importJournalBackup(file,userId,key,browserAttachmentJournal,p.registry.assertActive,noteId);
+      await importJournalBackup(file,userId,key,browserAttachmentJournal,p.registry.assertActive,noteId,()=>{
+        if(!active())return false;
+        try{vaultSession.assertCurrent(userId,key);return true;}catch{return false;}
+      });
       const result=await discoverNoteTransfers(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
       if(active()){setIds(result.matches);setUnreadableCount(result.unreadableCount);setMessage("استُعيد سجل النقل المحلي المشفر. لم يُرفع أي مرفق.");}
     }catch{if(active()){setIds([]);setReady(null);setError("تعذر تأكيد الاستعادة. أعد فتح النافذة للتحقق من السجل؛ لا تُستبدل السجلات الموجودة.");}}
