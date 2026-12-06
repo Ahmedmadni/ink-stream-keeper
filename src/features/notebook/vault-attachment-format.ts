@@ -77,3 +77,44 @@ export function decodeAttachmentPackage(buffer: ArrayBuffer): EncryptedAttachmen
   valid(offset === buffer.byteLength);
   return { version: 1, wrappedKey: parts[0], manifest: parts[1], files: parts.slice(2) };
 }
+
+/** Read MFA1 frames directly from an immutable Blob, without allocating a
+ * second complete package buffer. Ciphertext is still authenticated by the
+ * caller; this parser only validates the binary structure. */
+export async function decodeAttachmentBlob(blob:Blob,assertActive:()=>Promise<void>):Promise<EncryptedAttachments>{
+  await assertActive();
+  valid(blob instanceof Blob&&blob.size>=HEADER&&blob.size<=MAX_VAULT_PACKAGE_BYTES);
+  const read=async(start:number,end:number)=>{
+    await assertActive();
+    const part=await blob.slice(start,end).arrayBuffer();
+    await assertActive();
+    valid(part.byteLength===end-start);
+    return part;
+  };
+  const header=new Uint8Array(await read(0,HEADER));
+  valid(MAGIC.every((byte,index)=>header[index]===byte));
+  const count=header[4];
+  valid(count<=MAX_ATTACHMENT_COUNT);
+  let offset=HEADER,fileBytes=0;
+  // Validate every frame before allocating its ciphertext.
+  const frames:{iv:Uint8Array<ArrayBuffer>;start:number;end:number}[]=[];
+  for(let i=0;i<count+2;i++){
+    valid(blob.size-offset>=FRAME);
+    const frame=await read(offset,offset+FRAME);
+    const length=new DataView(frame).getUint32(12,false);
+    checkLength(i,length);
+    valid(length<=blob.size-offset-FRAME);
+    if(i>=2)fileBytes+=length-TAG;
+    valid(fileBytes<=MAX_ATTACHMENT_BYTES);
+    const start=offset+FRAME,end=start+length;
+    frames.push({iv:new Uint8Array(frame.slice(0,12)),start,end});
+    offset=end;
+  }
+  valid(offset===blob.size);
+  const parts:Part[]=[];
+  for(const frame of frames){
+    parts.push({iv:frame.iv,ciphertext:await read(frame.start,frame.end)});
+  }
+  await assertActive();
+  return {version:1,wrappedKey:parts[0],manifest:parts[1],files:parts.slice(2)};
+}
