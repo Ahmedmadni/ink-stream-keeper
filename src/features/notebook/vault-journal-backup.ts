@@ -28,7 +28,7 @@ export async function exportJournalBackup(userId:string,transferId:string,key:Cr
  await active();
  return new Blob([header,meta,record.body],{type:"application/octet-stream"});
 }
-export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,store:AttachmentJournalStore,active:Active,expectedNoteId?:string){
+export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,store:AttachmentJournalStore,active:Active,expectedNoteId?:string,isActive:()=>boolean=()=>true){
  await active();
  if(!(file instanceof Blob)||file.size<HEADER||file.size>MAX_JOURNAL_BACKUP_BYTES)fail();
  const header=new Uint8Array(await file.slice(0,HEADER).arrayBuffer());
@@ -48,7 +48,8 @@ export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,
  // Atomic insert only: concurrent or existing IDs must never be overwritten.
  if(await store.get(record.id))throw Error("سجل النقل موجود بالفعل؛ لم يُستبدل.");
  await active();
- await store.add(record);
+ if(!isActive())throw Error("أُغلقت جلسة الخزنة.");
+ await store.add(record,isActive);
  await active();
  return {transferId:record.transferId,verifiedFileCount};
 }
