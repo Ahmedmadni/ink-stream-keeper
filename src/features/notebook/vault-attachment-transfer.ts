@@ -22,10 +22,24 @@ async function readBody(blob: Blob): Promise<ArrayBuffer> {
   return blob.arrayBuffer();
 }
 
-function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  const x = new Uint8Array(a), y = new Uint8Array(b);
-  return x.every((value, i) => value === y[i]);
+const COMPARE_CHUNK_BYTES=256*1024;
+/** Exact ciphertext comparison with bounded temporary buffers, not hash-only
+ * equality. Check the active session between every asynchronous read. */
+export async function sameAttachmentBytes(a:Blob,b:Blob,assertActive:()=>Promise<void>):Promise<boolean>{
+  await assertActive();
+  if(!(a instanceof Blob)||!(b instanceof Blob)||a.size>MAX_VAULT_PACKAGE_BYTES||b.size>MAX_VAULT_PACKAGE_BYTES)
+    throw Error("حجم حزمة المرفقات غير صالح.");
+  if(a.size!==b.size)return false;
+  for(let offset=0;offset<a.size;offset+=COMPARE_CHUNK_BYTES){
+    const end=Math.min(offset+COMPARE_CHUNK_BYTES,a.size);
+    const x=new Uint8Array(await a.slice(offset,end).arrayBuffer());
+    await assertActive();
+    const y=new Uint8Array(await b.slice(offset,end).arrayBuffer());
+    await assertActive();
+    if(x.length!==end-offset||y.length!==x.length||!x.every((value,i)=>value===y[i]))return false;
+  }
+  await assertActive();
+  return true;
 }
 
 export async function prepareAttachmentPackage(
@@ -47,9 +61,8 @@ export async function uploadAndVerifyAttachmentPackage(
   const path = attachmentPackagePath(context);
   const body = prepared.body;
   await port.assertActive();
-  const expected = await readBody(body);
-  // Do not upload an invalid or foreign prepared package.
-  await verifyAttachmentPackage(decodeAttachmentPackage(expected), context, key);
+  // Do not retain the first complete ciphertext buffer during network I/O.
+  await verifyAttachmentPackage(decodeAttachmentPackage(await readBody(body)), context, key);
   await port.assertActive();
   let stored = await port.download(path);
   await port.assertActive();
@@ -65,9 +78,8 @@ export async function uploadAndVerifyAttachmentPackage(
     await port.assertActive();
   }
   if (!stored) throw new Error("لم يُتحقق من رفع المرفقات. أعد المحاولة بالحزمة نفسها؛ الأصل محفوظ.");
-  const actual = await readBody(stored);
-  if (!sameBytes(expected, actual)) throw new Error("تعارض في الحزمة المخزنة؛ لم تُستبدل ولم يُحذف الأصل.");
-  const verifiedFileCount = await verifyAttachmentPackage(decodeAttachmentPackage(actual), context, key);
+  if (!await sameAttachmentBytes(body, stored, () => port.assertActive())) throw new Error("تعارض في الحزمة المخزنة؛ لم تُستبدل ولم يُحذف الأصل.");
+  const verifiedFileCount = await verifyAttachmentPackage(decodeAttachmentPackage(await readBody(stored)), context, key);
   await port.assertActive();
   return { path, verifiedFileCount };
 }
