@@ -1,7 +1,7 @@
 import {readPreparedAttachment,type AttachmentJournalStore,type JournalRecord} from "./vault-attachment-journal";
 import {attachmentPackagePath} from "./vault-attachment-transfer";
 import {decodeAttachmentPackage,MAX_VAULT_PACKAGE_BYTES} from "./vault-attachment-format";
-import {decryptAttachments,clearAttachmentBytes} from "./vault-attachments";
+import {verifyAttachmentPackage} from "./vault-attachments";
 
 const MAGIC=[77,70,74,49]; // MFJ1
 const HEADER=8,MAX_METADATA=8192;
@@ -11,8 +11,9 @@ function fail():never{throw Error("نسخة سجل النقل غير صالحة 
 function path(userId:string,transferId:string){return attachmentPackagePath({userId,noteId:transferId,transferId});}
 async function authenticate(record:JournalRecord,userId:string,key:CryptoKey,active:Active){
  const {prepared}=await readPreparedAttachment(userId,record.transferId,key,{get:async()=>record,add:async()=>{throw Error("Read only");}},active);
- const files=await decryptAttachments(decodeAttachmentPackage(await prepared.body.arrayBuffer()),prepared.context,key);
- try{await active();return {count:files.length,noteId:prepared.context.noteId};}finally{clearAttachmentBytes(files);}
+ const count=await verifyAttachmentPackage(decodeAttachmentPackage(await prepared.body.arrayBuffer()),prepared.context,key);
+ await active();
+ return {count,noteId:prepared.context.noteId};
 }
 /** Single-transfer portable backup. No plaintext note, filename or revision is exported.
  * Requires the same vault key and account on restore. Not a complete vault backup. */
