@@ -81,6 +81,12 @@ const foreign = "55555555-5555-4555-8555-555555555555";
       try{await store.removeIfUnchanged(original,()=>++checks<5);}catch{aborted=true;}
       const retainedAfterLock=!!(await store.get(id));
       const removed=await store.removeIfUnchanged(original,()=>true);
+      let insertChecks=0,insertAborted=false;
+      try{await store.add(original,()=>++insertChecks<3);}catch{insertAborted=true;}
+      if(!insertAborted||await store.get(id))throw Error("Invalidated restore transaction must roll back");
+      await store.add(original,()=>true);
+      if(!(await store.get(id)))throw Error("Active restore transaction must persist");
+      await store.removeIfUnchanged(original,()=>true);
       return {rejected,retained:!!retained,aborted,retainedAfterLock,removed,missing:!(await store.get(id))};
     },{owner,transfer});
     assert.deepEqual(cleanup,{rejected:false,retained:true,aborted:true,retainedAfterLock:true,removed:true,missing:true});
