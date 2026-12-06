@@ -6,6 +6,10 @@ export const MAX_ATTACHMENT_BYTES = 16 * 1024 * 1024;
 
 export type AttachmentContext = { userId: string; noteId: string; transferId: string };
 export type AttachmentInput = { id: string; name: string; mime: string; bytes: ArrayBuffer };
+/** Best-effort zeroing of owned plaintext buffers, not guaranteed secure RAM erasure. */
+export function clearAttachmentBytes(files: readonly AttachmentInput[]) {
+  for (const file of files) new Uint8Array(file.bytes).fill(0);
+}
 type ManifestEntry = { id: string; name: string; mime: string; size: number; sha256: string };
 type Sealed = { iv: Uint8Array<ArrayBuffer>; ciphertext: ArrayBuffer };
 export type EncryptedAttachments = { version: 1; wrappedKey: Sealed; manifest: Sealed; files: Sealed[] };
@@ -68,9 +72,10 @@ export async function encryptAttachments(
   // Snapshot all metadata and bytes before the first asynchronous operation.
   const files = input.map(f => ({ id: f.id, name: f.name, mime: f.mime, bytes: f.bytes.slice(0) }));
   const entries = files.map(f => ({ id: f.id, name: f.name, mime: f.mime, size: f.bytes.byteLength, sha256: "0".repeat(64) }));
-  validateManifest(entries);
-  const raw = crypto.getRandomValues(new Uint8Array(32));
+  let raw:Uint8Array<ArrayBuffer>|undefined;
   try {
+    validateManifest(entries);
+    raw = crypto.getRandomValues(new Uint8Array(32));
     const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
     const wrappedKey = await seal(raw, vaultKey, wrapAad);
     const encrypted: Sealed[] = [];
@@ -79,10 +84,13 @@ export async function encryptAttachments(
       encrypted.push(await seal(files[i].bytes, key, contextBytes(context, "file", i)));
     }
     const manifestBytes = encoder.encode(JSON.stringify(entries));
-    requireValid(manifestBytes.byteLength <= MAX_MANIFEST_BYTES);
-    return { version: 1, wrappedKey, manifest: await seal(manifestBytes, key, contextBytes(context, "manifest")), files: encrypted };
+    try {
+      requireValid(manifestBytes.byteLength <= MAX_MANIFEST_BYTES);
+      return { version: 1, wrappedKey, manifest: await seal(manifestBytes, key, contextBytes(context, "manifest")), files: encrypted };
+    } finally { manifestBytes.fill(0); }
   } finally {
-    raw.fill(0);
+    raw?.fill(0);
+    clearAttachmentBytes(files);
   }
 }
 
@@ -94,21 +102,26 @@ export async function decryptAttachments(
   context = { ...context };
   requireValid(pack?.version === 1 && Array.isArray(pack.files) && pack.files.length <= MAX_ATTACHMENT_COUNT);
   const raw = await open(pack.wrappedKey, vaultKey, contextBytes(context, "key"), 32);
+  const files: AttachmentInput[] = [];
   try {
     requireValid(raw.byteLength === 32);
     const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
-    const entries: unknown = JSON.parse(decoder.decode(await open(pack.manifest, key, contextBytes(context, "manifest"), MAX_MANIFEST_BYTES)));
+    const manifest = await open(pack.manifest, key, contextBytes(context, "manifest"), MAX_MANIFEST_BYTES);
+    let entries:unknown;
+    try { entries=JSON.parse(decoder.decode(manifest)); } finally { new Uint8Array(manifest).fill(0); }
     validateManifest(entries);
     requireValid(entries.length === pack.files.length);
-    const files: AttachmentInput[] = [];
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
       const bytes = await open(pack.files[i], key, contextBytes(context, "file", i), entry.size);
-      requireValid(bytes.byteLength === entry.size && await hash(bytes) === entry.sha256);
-      files.push({ id: entry.id, name: entry.name, mime: entry.mime, bytes });
+      try {
+        requireValid(bytes.byteLength === entry.size && await hash(bytes) === entry.sha256);
+        files.push({ id: entry.id, name: entry.name, mime: entry.mime, bytes });
+      } catch(error) { new Uint8Array(bytes).fill(0); throw error; }
     }
     return files;
-  } finally {
+  } catch(error) { clearAttachmentBytes(files); throw error; }
+  finally {
     new Uint8Array(raw).fill(0);
   }
 }

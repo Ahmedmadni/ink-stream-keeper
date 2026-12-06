@@ -1,14 +1,12 @@
 import { digest } from "../backup/format";
 import { decryptVaultField } from "../../lib/vault-crypto";
 import { decodeAttachmentPackage } from "./vault-attachment-format";
-import { decryptAttachments, type AttachmentInput } from "./vault-attachments";
+import { decryptAttachments, clearAttachmentBytes, type AttachmentInput } from "./vault-attachments";
 import { attachmentPackagePath, type AttachmentStoragePort } from "./vault-attachment-transfer";
 import { serializeLinkedVaultNoteCopy, type LinkedVaultNoteCopy } from "./vault-note";
 import type { LinkedNoteCommitPort } from "./linked-note-copy";
 
-export function clearAttachmentBytes(files: readonly AttachmentInput[]) {
-  for (const file of files) new Uint8Array(file.bytes).fill(0);
-}
+export {clearAttachmentBytes} from "./vault-attachments";
 export async function readLinkedAttachments(userId:string,entryId:string,copy:LinkedVaultNoteCopy,key:CryptoKey,
   registry:Pick<LinkedNoteCommitPort,"assertActive"|"read">,storage:AttachmentStoragePort):Promise<AttachmentInput[]> {
   const expected=serializeLinkedVaultNoteCopy(copy);
