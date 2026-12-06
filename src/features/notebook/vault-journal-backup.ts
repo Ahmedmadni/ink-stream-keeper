@@ -12,7 +12,7 @@ function path(userId:string,transferId:string){return attachmentPackagePath({use
 async function authenticate(record:JournalRecord,userId:string,key:CryptoKey,active:Active){
  const {prepared}=await readPreparedAttachment(userId,record.transferId,key,{get:async()=>record,add:async()=>{throw Error("Read only");}},active);
  const files=await decryptAttachments(decodeAttachmentPackage(await prepared.body.arrayBuffer()),prepared.context,key);
- try{await active();return files.length;}finally{clearAttachmentBytes(files);}
+ try{await active();return {count:files.length,noteId:prepared.context.noteId};}finally{clearAttachmentBytes(files);}
 }
 /** Single-transfer portable backup. No plaintext note, filename or revision is exported.
  * Requires the same vault key and account on restore. Not a complete vault backup. */
@@ -20,6 +20,7 @@ export async function exportJournalBackup(userId:string,transferId:string,key:Cr
  await active();
  const record=await store.get(path(userId,transferId));
  if(!record)fail();
+ if(record.transferId!==transferId)fail();
  await authenticate(record,userId,key,active);
  const meta=new TextEncoder().encode(JSON.stringify({version:record.version,id:record.id,userId:record.userId,transferId:record.transferId,iv:record.iv,ct:record.ct}));
  if(meta.length>MAX_METADATA)fail();
@@ -27,7 +28,7 @@ export async function exportJournalBackup(userId:string,transferId:string,key:Cr
  await active();
  return new Blob([header,meta,record.body],{type:"application/octet-stream"});
 }
-export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,store:AttachmentJournalStore,active:Active){
+export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,store:AttachmentJournalStore,active:Active,expectedNoteId?:string){
  await active();
  if(!(file instanceof Blob)||file.size<HEADER||file.size>MAX_JOURNAL_BACKUP_BYTES)fail();
  const header=new Uint8Array(await file.slice(0,HEADER).arrayBuffer());
@@ -40,7 +41,9 @@ export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,
  if(Object.keys(m).sort().join(",")!=="ct,id,iv,transferId,userId,version"||m.userId!==userId||typeof m.transferId!=="string"||m.id!==path(userId,m.transferId)||m.version!==1)fail();
  const body=file.slice(HEADER+size,file.size,"application/octet-stream");
  const record:JournalRecord={...m,body};
- const verifiedFileCount=await authenticate(record,userId,key,active);
+ const verified=await authenticate(record,userId,key,active);
+ if(expectedNoteId!==undefined&&verified.noteId!==expectedNoteId)fail();
+ const verifiedFileCount=verified.count;
  await active();
  // Atomic insert only: concurrent or existing IDs must never be overwritten.
  if(await store.get(record.id))throw Error("سجل النقل موجود بالفعل؛ لم يُستبدل.");
