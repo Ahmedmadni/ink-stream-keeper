@@ -99,6 +99,18 @@ export async function encryptAttachments(
 export async function decryptAttachments(
   pack: EncryptedAttachments, context: AttachmentContext, vaultKey: CryptoKey,
 ): Promise<AttachmentInput[]> {
+  return (await inspectAttachments(pack,context,vaultKey,true)).files;
+}
+
+/** Authenticate every file, retaining only the current plaintext buffer.
+ * A count is returned only after the entire package passes verification. */
+export async function verifyAttachmentPackage(pack:EncryptedAttachments,context:AttachmentContext,vaultKey:CryptoKey):Promise<number>{
+  return (await inspectAttachments(pack,context,vaultKey,false)).count;
+}
+
+async function inspectAttachments(
+  pack:EncryptedAttachments,context:AttachmentContext,vaultKey:CryptoKey,retain:boolean,
+):Promise<{files:AttachmentInput[];count:number}> {
   context = { ...context };
   requireValid(pack?.version === 1 && Array.isArray(pack.files) && pack.files.length <= MAX_ATTACHMENT_COUNT);
   const raw = await open(pack.wrappedKey, vaultKey, contextBytes(context, "key"), 32);
@@ -116,10 +128,11 @@ export async function decryptAttachments(
       const bytes = await open(pack.files[i], key, contextBytes(context, "file", i), entry.size);
       try {
         requireValid(bytes.byteLength === entry.size && await hash(bytes) === entry.sha256);
-        files.push({ id: entry.id, name: entry.name, mime: entry.mime, bytes });
+        if(retain)files.push({ id: entry.id, name: entry.name, mime: entry.mime, bytes });
+        else new Uint8Array(bytes).fill(0);
       } catch(error) { new Uint8Array(bytes).fill(0); throw error; }
     }
-    return files;
+    return {files,count:entries.length};
   } catch(error) { clearAttachmentBytes(files); throw error; }
   finally {
     new Uint8Array(raw).fill(0);
