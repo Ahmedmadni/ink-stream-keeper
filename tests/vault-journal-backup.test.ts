@@ -38,6 +38,21 @@ test("refuses tampered or truncated backups, wrong account and wrong key without
  await expect(importJournalBackup(f.backup,userId,wrong,f.destination.port,active)).rejects.toThrow();
  expect(f.destination.records.size).toBe(0);
 });
+test("note-bound restore rejects another note and preserves the original record",async()=>{
+ const f=await fixture();
+ await expect(importJournalBackup(f.backup,userId,f.key,f.destination.port,active,transferId)).rejects.toThrow();
+ expect(f.destination.records.size).toBe(0);
+ expect(await importJournalBackup(f.backup,userId,f.key,f.destination.port,active,noteId)).toEqual({transferId,verifiedFileCount:1});
+ const original=[...f.destination.records.values()][0];
+ await expect(importJournalBackup(f.backup,userId,f.key,f.destination.port,active,noteId)).rejects.toThrow();
+ expect([...f.destination.records.values()][0]).toBe(original);
+});
+test("export rejects mismatched transfer identity even with a valid encrypted record",async()=>{
+ const f=await fixture();
+ const record=[...f.source.records.values()][0];
+ const bad:AttachmentJournalStore={async get(){return record;},async add(){throw Error("unexpected write");}};
+ await expect(exportJournalBackup(userId,noteId,f.key,bad,active)).rejects.toThrow();
+});
 test("lock during validation prevents restoration",async()=>{
  const f=await fixture();let checks=0;
  await expect(importJournalBackup(f.backup,userId,f.key,f.destination.port,async()=>{if(++checks>=3)throw Error("locked");})).rejects.toThrow("locked");
