@@ -5,7 +5,7 @@ import { MAX_VAULT_PACKAGE_BYTES } from "./vault-attachment-format";
 export type JournalRecord = { version: 1; id: string; userId: string; transferId: string; iv: string; ct: string; body: Blob };
 export interface AttachmentJournalStore {
   // Atomic insert only. Duplicate IDs must never replace existing ciphertext.
-  add(record: JournalRecord): Promise<void>;
+  add(record: JournalRecord, isActive?:()=>boolean): Promise<void>;
   get(id: string): Promise<JournalRecord | undefined>;
 }
 type Active = () => Promise<void>;
