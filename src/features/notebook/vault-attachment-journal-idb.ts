@@ -35,7 +35,20 @@ async function transact<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore
   });
 }
 export const browserAttachmentJournal: CleanableAttachmentJournal = {
-  async add(record) { await transact("readwrite", store => store.add(record)); },
+  async add(record,isActive=()=>true) {
+    if(!isActive())throw Error("أُغلقت جلسة الخزنة.");
+    const db=await openDB();
+    if(!isActive()){db.close();throw Error("أُغلقت جلسة الخزنة.");}
+    return new Promise<void>((resolve,reject)=>{
+      try{
+        const tx=db.transaction(STORE,"readwrite");
+        tx.oncomplete=()=>{db.close();resolve();};
+        tx.onabort=()=>{db.close();reject(tx.error??Error("لم يُحفظ سجل النقل."));};
+        const request=tx.objectStore(STORE).add(record);
+        request.onsuccess=()=>{if(!isActive())tx.abort();};
+      }catch(error){db.close();reject(error);}
+    });
+  },
   async get(id) { return transact<JournalRecord | undefined>("readonly", store => store.get(id)); },
   async removeIfUnchanged(expected,isActive) {
     if(!isActive())return false;
