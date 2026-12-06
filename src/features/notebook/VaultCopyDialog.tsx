@@ -8,12 +8,13 @@ import { createLinkedCopyPorts } from "./linked-note-copy-port";
 import { startLinkedNoteCopy,resumeLinkedNoteCopy } from "./linked-note-copy";
 import { browserAttachmentJournal } from "./vault-attachment-journal-idb";
 import { cleanCommittedJournal } from "./vault-journal-cleanup";
-import { listNoteTransferIds } from "./linked-copy-discovery";
+import { discoverNoteTransfers } from "./linked-copy-discovery";
 import type { NoteAutosave } from "../notes/autosave";
 
 export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{noteId:string;userId:string;controller:NoteAutosave;onClose:()=>void;onTextOnly:()=>Promise<void>}) {
   const [ready,setReady]=useState<boolean|null>(null);
   const [ids,setIds]=useState<string[]>([]);
+  const [unreadableCount,setUnreadableCount]=useState(0);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
@@ -32,19 +33,20 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
         await p.registry.assertActive();
         if(error&&error.code==="PGRST202"){setReady(false);return;}
         if(error||data!==true)throw Error("backend");
-        const matches=await listNoteTransferIds(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
-        if(active()){setIds(matches);setReady(true);}
+        const result=await discoverNoteTransfers(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
+        if(active()){setIds(result.matches);setUnreadableCount(result.unreadableCount);setReady(true);}
       }catch{if(active())setError("تعذر التحقق من جاهزية النسخ أو سجل النقل. أعد فتح النافذة.");}
     };
     void load();
-    const invalidate=()=>{epoch.current++;setIds([]);setReady(null);setBusy(false);setError("");setMessage("");};
+    const invalidate=()=>{epoch.current++;setIds([]);setUnreadableCount(0);setReady(null);setBusy(false);setError("");setMessage("");};
     const unsub=vaultSession.subscribe(invalidate);
     const hide=()=>{if(document.hidden)invalidate();};
     document.addEventListener("visibilitychange",hide);
     return ()=>{mounted.current=false;epoch.current++;unsub();document.removeEventListener("visibilitychange",hide);};
   },[noteId,userId]);
   async function run(transferId?:string) {
-    if(inFlight.current||ready!==true)return;
+    if(inFlight.current||ready!==true||document.hidden)return;
+    if(transferId?!ids.includes(transferId):unreadableCount>0)return;
     if(!transferId&&ids.length&&!window.confirm("توجد عمليات محفوظة لهذه المذكرة. هل تريد إنشاء نسخة جديدة بدل استئناف إحداها؟"))return;
     inFlight.current=true;
     const token=++epoch.current;
@@ -62,7 +64,7 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
       const read=p.source.readNote;
       p.source.readNote=async(id)=>{
         const row=await read(id);
-        if(!row||row.title!==saved.draft.title||row.content!==saved.draft.content)throw Error("تغيرت المذكرة؛ أعد تحميلها أولًا.");
+        if(id!==noteId||!row||row.id!==noteId||row.title!==saved.draft.title||row.content!==saved.draft.content)throw Error("تغيرت المذكرة؛ أعد تحميلها أولًا.");
         return row;
       };
       const result=transferId?await resumeLinkedNoteCopy(userId,transferId,key,p):await startLinkedNoteCopy({userId,noteId,transferId:crypto.randomUUID()},key,p);
@@ -76,16 +78,16 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
         try{
           const key=vaultSession.requireKey(userId);
           const p=createLinkedCopyPorts(userId,key,active);
-          const matches=await listNoteTransferIds(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
-          if(active())setIds(matches);
-        }catch{if(active())setReady(null);}
+          const result=await discoverNoteTransfers(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
+          if(active()){setIds(result.matches);setUnreadableCount(result.unreadableCount);}
+        }catch{if(active()){setIds([]);setReady(null);setError("تعذر تحديث سجل النقل. أعد فتح النافذة قبل محاولة أخرى.");}}
         if(active())setBusy(false);
       }
       inFlight.current=false;
     }
   }
   async function clean(id:string){
-    if(inFlight.current||ready!==true)return;
+    if(inFlight.current||ready!==true||document.hidden||!ids.includes(id))return;
     if(!window.confirm("إزالة سجل الاستئناف المؤقت من هذا الجهاز فقط بعد التحقق من النسخة في الخزنة؟ لن تُحذف المذكرة أو مرفقاتها."))return;
     inFlight.current=true;
     const token=++epoch.current;
@@ -111,8 +113,9 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
       {ready===null&&!error&&<p role="status" className="text-sm text-muted-foreground">التحقق من جاهزية الخزنة…</p>}
       {ready===false&&<p className="text-sm text-muted-foreground">يتطلب نسخ المرفقات تحديث قاعدة البيانات. يمكنك اختيار نسخ النص فقط.</p>}
       {ready===true&&<div className="space-y-2">
-        <button disabled={busy} type="button" onClick={()=>void run()} className="min-h-12 w-full rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy?"جارٍ التشفير والتحقق…":"نسخ المذكرة ومرفقاتها"}</button>
+        <button disabled={busy||unreadableCount>0} type="button" onClick={()=>void run()} className="min-h-12 w-full rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy?"جارٍ التشفير والتحقق…":"نسخ المذكرة ومرفقاتها"}</button>
         <p className="text-xs text-muted-foreground">حتى 32 مرفقًا بإجمالي 16 ميجابايت.</p>
+        {unreadableCount>0&&<p role="alert" className="rounded-xl border border-border p-3 text-sm">تعذر قراءة {unreadableCount} من سجلات النقل لهذا الحساب. لم تُحذف السجلات. يمكنك استئناف العمليات التي تم التحقق من هويتها أدناه، لكن إنشاء نسخة جديدة بالمرفقات متوقف مؤقتًا لتجنب التكرار. أعد فتح الخزنة للتحقق مجددًا.</p>}
         {ids.length>0&&<div className="space-y-2">
           <p className="text-sm font-semibold">عمليات محفوظة على هذا الجهاز</p>
           {ids.map(id=><div key={id} className="space-y-1 rounded-xl border border-border p-2"><button disabled={busy} type="button" onClick={()=>void run(id)} className="min-h-11 w-full rounded-lg bg-secondary px-3 text-sm disabled:opacity-50">استئناف أو التحقق من النسخة · {id.slice(0,8)}</button><button disabled={busy} type="button" onClick={()=>void clean(id)} className="min-h-11 w-full rounded-lg px-3 text-sm text-muted-foreground disabled:opacity-50">إزالة سجل الاستئناف المحلي بعد التحقق</button></div>)}
