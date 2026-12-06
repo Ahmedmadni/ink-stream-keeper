@@ -8,6 +8,7 @@ import { createLinkedCopyPorts } from "./linked-note-copy-port";
 import { startLinkedNoteCopy,resumeLinkedNoteCopy } from "./linked-note-copy";
 import { browserAttachmentJournal } from "./vault-attachment-journal-idb";
 import { cleanCommittedJournal, verifyCommittedJournal } from "./vault-journal-cleanup";
+import { exportJournalBackup,importJournalBackup,MAX_JOURNAL_BACKUP_BYTES } from "./vault-journal-backup";
 import { discoverNoteTransfers } from "./linked-copy-discovery";
 import type { NoteAutosave } from "../notes/autosave";
 
@@ -86,6 +87,43 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
       inFlight.current=false;
     }
   }
+  async function backup(id:string){
+    if(inFlight.current||ready!==true||document.hidden||!ids.includes(id))return;
+    inFlight.current=true;
+    const token=++epoch.current;
+    const active=()=>mounted.current&&epoch.current===token&&!document.hidden;
+    setBusy(true);setError("");setMessage("");
+    try{
+      const key=vaultSession.requireKey(userId);
+      const p=createLinkedCopyPorts(userId,key,active);
+      const blob=await exportJournalBackup(userId,id,key,browserAttachmentJournal,p.registry.assertActive);
+      await p.registry.assertActive();
+      if(!active())return;
+      const url=URL.createObjectURL(blob);
+      try{
+        const link=document.createElement("a");link.href=url;link.download="memoflow-transfer-"+id+".mfj";
+        document.body.appendChild(link);try{link.click();}finally{link.remove();}
+      }finally{setTimeout(()=>URL.revokeObjectURL(url),30000);}
+      if(active())setMessage("جُهز ملف سجل النقل المشفر للتنزيل. تحقق من حفظه على جهازك.");
+    }catch{if(active())setError("تعذر تجهيز النسخة المشفرة.");}
+    finally{if(active())setBusy(false);inFlight.current=false;}
+  }
+  async function restore(file:File){
+    if(inFlight.current||ready!==true||document.hidden)return;
+    if(file.size>MAX_JOURNAL_BACKUP_BYTES){setError("حجم نسخة سجل النقل غير صالح.");return;}
+    inFlight.current=true;
+    const token=++epoch.current;
+    const active=()=>mounted.current&&epoch.current===token&&!document.hidden;
+    setBusy(true);setError("");setMessage("");
+    try{
+      const key=vaultSession.requireKey(userId);
+      const p=createLinkedCopyPorts(userId,key,active);
+      await importJournalBackup(file,userId,key,browserAttachmentJournal,p.registry.assertActive,noteId);
+      const result=await discoverNoteTransfers(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
+      if(active()){setIds(result.matches);setUnreadableCount(result.unreadableCount);setMessage("استُعيد سجل النقل المحلي المشفر. لم يُرفع أي مرفق.");}
+    }catch{if(active()){setIds([]);setReady(null);setError("تعذر تأكيد الاستعادة. أعد فتح النافذة للتحقق من السجل؛ لا تُستبدل السجلات الموجودة.");}}
+    finally{if(active())setBusy(false);inFlight.current=false;}
+  }
   async function verify(id:string){
     if(inFlight.current||ready!==true||document.hidden||!ids.includes(id))return;
     inFlight.current=true;
@@ -133,9 +171,10 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
         <button disabled={busy||unreadableCount>0} type="button" onClick={()=>void run()} className="min-h-12 w-full rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy?"جارٍ التشفير والتحقق…":"نسخ المذكرة ومرفقاتها"}</button>
         <p className="text-xs text-muted-foreground">حتى 32 مرفقًا بإجمالي 16 ميجابايت.</p>
         {unreadableCount>0&&<p role="alert" className="rounded-xl border border-border p-3 text-sm">تعذر قراءة {unreadableCount} من سجلات النقل لهذا الحساب. لم تُحذف السجلات. يمكنك استئناف العمليات التي تم التحقق من هويتها أدناه، لكن إنشاء نسخة جديدة بالمرفقات متوقف مؤقتًا لتجنب التكرار. أعد فتح الخزنة للتحقق مجددًا.</p>}
+        <label className="block rounded-xl border border-border p-3 text-sm">استعادة سجل نقل مشفر<input aria-label="استعادة سجل نقل مشفر" type="file" accept=".mfj,application/octet-stream" disabled={busy} className="mt-2 block w-full text-xs" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(file)void restore(file);}}/><span className="block text-xs text-muted-foreground">للمذكرة الحالية وبمفتاح الخزنة نفسه. إذا قُفلت الخزنة أثناء اختيار الملف، افتحها مجددًا؛ لا تُستكمل الاستعادة تلقائيًا.</span></label>
         {ids.length>0&&<div className="space-y-2">
           <p className="text-sm font-semibold">عمليات محفوظة على هذا الجهاز</p>
-          {ids.map(id=><div key={id} className="space-y-1 rounded-xl border border-border p-2"><button disabled={busy} type="button" onClick={()=>void run(id)} className="min-h-11 w-full rounded-lg bg-secondary px-3 text-sm disabled:opacity-50">استئناف النقل · {id.slice(0,8)}</button><button disabled={busy} type="button" onClick={()=>void verify(id)} className="min-h-11 w-full rounded-lg border border-border px-3 text-sm disabled:opacity-50">التحقق من النسخة المحفوظة فقط</button><button disabled={busy} type="button" onClick={()=>void clean(id)} className="min-h-11 w-full rounded-lg px-3 text-sm text-muted-foreground disabled:opacity-50">إزالة سجل الاستئناف المحلي بعد التحقق</button></div>)}
+          {ids.map(id=><div key={id} className="space-y-1 rounded-xl border border-border p-2"><button disabled={busy} type="button" onClick={()=>void run(id)} className="min-h-11 w-full rounded-lg bg-secondary px-3 text-sm disabled:opacity-50">استئناف النقل · {id.slice(0,8)}</button><button disabled={busy} type="button" onClick={()=>void verify(id)} className="min-h-11 w-full rounded-lg border border-border px-3 text-sm disabled:opacity-50">التحقق من النسخة المحفوظة فقط</button><button disabled={busy} type="button" onClick={()=>void backup(id)} className="min-h-11 w-full rounded-lg border border-border px-3 text-sm disabled:opacity-50">تصدير سجل النقل المشفر</button><button disabled={busy} type="button" onClick={()=>void clean(id)} className="min-h-11 w-full rounded-lg px-3 text-sm text-muted-foreground disabled:opacity-50">إزالة سجل الاستئناف المحلي بعد التحقق</button></div>)}
         </div>}
       </div>}
       <button disabled={busy} type="button" onClick={()=>{onClose();void onTextOnly();}} className="min-h-11 rounded-xl bg-secondary px-3 text-sm font-semibold disabled:opacity-50">نسخ النص والصفحات فقط (بدون المرفقات)</button>
