@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { callUntypedRpc } from "../backup/rpc";
 import { createLinkedCopyPorts } from "./linked-note-copy-port";
 import { startLinkedNoteCopy,resumeLinkedNoteCopy } from "./linked-note-copy";
-import { browserAttachmentJournal } from "./vault-attachment-journal-idb";
+import { browserAttachmentJournal,readJournalUsage,MAX_LOCAL_TRANSFER_COUNT,MAX_LOCAL_TRANSFER_BYTES } from "./vault-attachment-journal-idb";
 import { cleanCommittedJournal, verifyCommittedJournal } from "./vault-journal-cleanup";
 import { exportJournalBackup,importJournalBackup,MAX_JOURNAL_BACKUP_BYTES } from "./vault-journal-backup";
 import { discoverNoteTransfers } from "./linked-copy-discovery";
@@ -16,11 +16,16 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
   const [ready,setReady]=useState<boolean|null>(null);
   const [ids,setIds]=useState<string[]>([]);
   const [unreadableCount,setUnreadableCount]=useState(0);
+  const [usage,setUsage]=useState<{count:number;bytes:number}|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [message,setMessage]=useState("");
   const mounted=useRef(false),epoch=useRef(0),inFlight=useRef(false);
   const qc=useQueryClient();
+  const refreshUsage=async(active:()=>boolean,assertActive:()=>Promise<void>)=>{
+    try{const current=await readJournalUsage(userId,assertActive);if(active())setUsage(current);}
+    catch{if(active())setUsage(null);}
+  };
   useEffect(()=>{
     mounted.current=true;
     const token=++epoch.current;
@@ -36,10 +41,11 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
         if(error||data!==true)throw Error("backend");
         const result=await discoverNoteTransfers(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
         if(active()){setIds(result.matches);setUnreadableCount(result.unreadableCount);setReady(true);}
+        await refreshUsage(active,p.registry.assertActive);
       }catch{if(active())setError("تعذر التحقق من جاهزية النسخ أو سجل النقل. أعد فتح النافذة.");}
     };
     void load();
-    const invalidate=()=>{epoch.current++;setIds([]);setUnreadableCount(0);setReady(null);setBusy(false);setError("");setMessage("");};
+    const invalidate=()=>{epoch.current++;setIds([]);setUsage(null);setUnreadableCount(0);setReady(null);setBusy(false);setError("");setMessage("");};
     const unsub=vaultSession.subscribe(invalidate);
     const hide=()=>{if(document.hidden)invalidate();};
     document.addEventListener("visibilitychange",hide);
@@ -81,6 +87,7 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
           const p=createLinkedCopyPorts(userId,key,active);
           const result=await discoverNoteTransfers(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
           if(active()){setIds(result.matches);setUnreadableCount(result.unreadableCount);}
+          await refreshUsage(active,p.registry.assertActive);
         }catch{if(active()){setIds([]);setReady(null);setError("تعذر تحديث سجل النقل. أعد فتح النافذة قبل محاولة أخرى.");}}
         if(active())setBusy(false);
       }
@@ -124,6 +131,7 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
       });
       const result=await discoverNoteTransfers(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
       if(active()){setIds(result.matches);setUnreadableCount(result.unreadableCount);setMessage("استُعيد سجل النقل المحلي المشفر. لم يُرفع أي مرفق.");}
+      await refreshUsage(active,p.registry.assertActive);
     }catch{if(active()){setIds([]);setReady(null);setError("تعذر تأكيد الاستعادة. أعد فتح النافذة للتحقق من السجل؛ لا تُستبدل السجلات الموجودة.");}}
     finally{if(active())setBusy(false);inFlight.current=false;}
   }
@@ -159,6 +167,7 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
         try{vaultSession.assertCurrent(userId,key);return true;}catch{return false;}
       });
       if(active()){setIds(prev=>prev.filter(v=>v!==id));setMessage("أُزيل سجل الاستئناف المحلي فقط. النسخة المشفرة والأصل محفوظان.");}
+      await refreshUsage(active,p.registry.assertActive);
     }catch{if(active())setError("تعذر تأكيد النسخة الكاملة. لم يُعتمد تنظيف السجل المحلي؛ أعد فتح النافذة للتحقق.");}
     finally{if(active())setBusy(false);inFlight.current=false;}
   }
@@ -173,6 +182,11 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
       {ready===true&&<div className="space-y-2">
         <button disabled={busy||unreadableCount>0} type="button" onClick={()=>void run()} className="min-h-12 w-full rounded-xl bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy?"جارٍ التشفير والتحقق…":"نسخ المذكرة ومرفقاتها"}</button>
         <p className="text-xs text-muted-foreground">حتى 32 مرفقًا بإجمالي 16 ميجابايت.</p>
+        <div className="space-y-2 rounded-xl border border-border p-3 text-xs">
+          <p className="font-semibold">مساحة سجلات النقل لهذا الحساب على الجهاز</p>
+          {usage?<><div className="flex justify-between gap-2"><span>السجلات</span><span dir="ltr">{usage.count} / {MAX_LOCAL_TRANSFER_COUNT}</span></div><progress aria-label="عدد سجلات النقل" max={MAX_LOCAL_TRANSFER_COUNT} value={Math.min(usage.count,MAX_LOCAL_TRANSFER_COUNT)} className="h-2 w-full"/><div className="flex justify-between gap-2"><span>البيانات المشفرة</span><span dir="ltr">{(usage.bytes/1048576).toFixed(1)} / {MAX_LOCAL_TRANSFER_BYTES/1048576} MiB</span></div><progress aria-label="مساحة سجلات النقل" max={MAX_LOCAL_TRANSFER_BYTES} value={Math.min(usage.bytes,MAX_LOCAL_TRANSFER_BYTES)} className="h-2 w-full"/>{(usage.count>=MAX_LOCAL_TRANSFER_COUNT||usage.bytes>=MAX_LOCAL_TRANSFER_BYTES)&&<p role="status">بلغ التخزين حده. يمكنك تصدير السجلات أو إزالة السجلات المؤكدة بعد التحقق.</p>}</>:<p className="text-muted-foreground">مساحة السجلات غير متاحة حاليًا.</p>}
+          <p className="text-muted-foreground">لا يشمل القياس مساحة بقية التطبيق. لا تُحذف السجلات تلقائيًا.</p>
+        </div>
         {unreadableCount>0&&<p role="alert" className="rounded-xl border border-border p-3 text-sm">تعذر قراءة {unreadableCount} من سجلات النقل لهذا الحساب. لم تُحذف السجلات. يمكنك استئناف العمليات التي تم التحقق من هويتها أدناه، لكن إنشاء نسخة جديدة بالمرفقات متوقف مؤقتًا لتجنب التكرار. أعد فتح الخزنة للتحقق مجددًا.</p>}
         <label className="block rounded-xl border border-border p-3 text-sm">استعادة سجل نقل مشفر<input aria-label="استعادة سجل نقل مشفر" type="file" accept=".mfj,application/octet-stream" disabled={busy} className="mt-2 block w-full text-xs" onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(file)void restore(file);}}/><span className="block text-xs text-muted-foreground">للمذكرة الحالية وبمفتاح الخزنة نفسه. إذا قُفلت الخزنة أثناء اختيار الملف، افتحها مجددًا؛ لا تُستكمل الاستعادة تلقائيًا.</span></label>
         {ids.length>0&&<div className="space-y-2">

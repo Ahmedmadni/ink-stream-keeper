@@ -72,6 +72,10 @@ const foreign = "55555555-5555-4555-8555-555555555555";
       const store=globalThis.journalQA.browserAttachmentJournal;
       const id=owner+"/"+transfer+".mfa";
       const original=await store.get(id);
+      const usage=()=>globalThis.journalQA.readJournalUsage(owner,async()=>{});
+      const expectedBytes=original.body.size+2*(original.iv.length+original.ct.length);
+      const initialUsage=await usage();
+      if(initialUsage.count!==1||initialUsage.bytes!==expectedBytes)throw Error("Initial journal usage mismatch");
       const bytes=new Uint8Array(await original.body.arrayBuffer());
       bytes[bytes.length-1]^=1;
       const wrong={...original,body:new Blob([bytes],{type:original.body.type})};
@@ -87,6 +91,34 @@ const foreign = "55555555-5555-4555-8555-555555555555";
       await store.add(original,()=>true);
       if(!(await store.get(id)))throw Error("Active restore transaction must persist");
       await store.removeIfUnchanged(original,()=>true);
+      const emptyUsage=await usage();
+      if(emptyUsage.count!==0||emptyUsage.bytes!==0)throw Error("Usage not cleared after verified cleanup");
+      const makeRecord=(index,userId=owner,size=original.body.size)=>{
+        const transferId="99999999-9999-4999-8999-"+String(index).padStart(12,"0");
+        return {...original,id:userId+"/"+transferId+".mfa",userId,transferId,body:new Blob([new Uint8Array(size)],{type:"application/octet-stream"})};
+      };
+      // Fill the account with small ciphertext records, then ensure concurrent
+      // additions cannot both claim the final slot.
+      for(let i=0;i<31;i++)await store.add(makeRecord(i));
+      const outcomes=await Promise.allSettled([store.add(makeRecord(31)),store.add(makeRecord(32))]);
+      if(outcomes.filter(v=>v.status==="fulfilled").length!==1)throw Error("Count quota race");
+      const keys=await store.listKeys(owner+"/");
+      if(keys.length!==32)throw Error("Existing records lost at count quota");
+      const full=await usage();
+      if(full.count!==32||full.bytes!==32*expectedBytes)throw Error("Concurrent insertion usage mismatch");
+      await store.add(makeRecord(33,"22222222-2222-4222-8222-222222222222"));
+      const isolated=await usage();
+      if(isolated.count!==full.count||isolated.bytes!==full.bytes)throw Error("Foreign account affected journal usage");
+      let usageChecks=0,usageLocked=false;
+      try{await globalThis.journalQA.readJournalUsage(owner,async()=>{if(++usageChecks===2)throw Error("locked");});}catch{usageLocked=true;}
+      if(!usageLocked)throw Error("Usage result exposed after session invalidation");
+      // Use isolated test account for logical byte quota without affecting
+      // the 32 small entries in the first account.
+      const byteOwner="77777777-7777-4777-8777-777777777777";
+      for(let i=0;i<3;i++)await store.add(makeRecord(i,byteOwner,16*1024*1024));
+      let byteRejected=false;
+      try{await store.add(makeRecord(3,byteOwner,16*1024*1024));}catch{byteRejected=true;}
+      if(!byteRejected||(await store.listKeys(byteOwner+"/")).length!==3)throw Error("Byte quota must retain existing records");
       return {rejected,retained:!!retained,aborted,retainedAfterLock,removed,missing:!(await store.get(id))};
     },{owner,transfer});
     assert.deepEqual(cleanup,{rejected:false,retained:true,aborted:true,retainedAfterLock:true,removed:true,missing:true});
