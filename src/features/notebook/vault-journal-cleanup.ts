@@ -4,7 +4,7 @@ import { attachmentPackagePath,type AttachmentStoragePort } from "./vault-attach
 import { readPreparedAttachment,type JournalRecord,type DiscoverableAttachmentJournal } from "./vault-attachment-journal";
 import { parseVaultNoteCopy } from "./vault-note";
 import { verifyStoredVaultNoteCopy } from "./verify-vault-copy";
-import { readLinkedAttachments,clearAttachmentBytes } from "./vault-attachment-reader";
+import { verifyLinkedAttachments } from "./vault-attachment-reader";
 import type { LinkedNoteCommitPort } from "./linked-note-copy";
 
 export interface CleanableAttachmentJournal extends DiscoverableAttachmentJournal {
@@ -33,10 +33,9 @@ async function verifyJournalSnapshot(userId:string,noteId:string,transferId:stri
     copy.attachments.transferId!==transferId||copy.attachments.size!==prepared.body.size||
     copy.attachments.sha256!==await digest(new Uint8Array(await prepared.body.arrayBuffer())))throw fail();
   await verifyStoredVaultNoteCopy(saved.row,{id:transferId,userId,label:"مذكرة محمية",notes:field.value},key);
-  const files=await readLinkedAttachments(userId,transferId,copy,key,registry,storage);
-  clearAttachmentBytes(files);
+  const verifiedFileCount=await verifyLinkedAttachments(userId,transferId,copy,key,registry,storage);
   await active();
-  return {record,verifiedFileCount:files.length};
+  return {record,verifiedFileCount};
 }
 
 /** Verify a saved copy without resuming or deleting any part of the transfer. */

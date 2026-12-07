@@ -108,33 +108,62 @@ export async function verifyAttachmentPackage(pack:EncryptedAttachments,context:
   return (await inspectAttachments(pack,context,vaultKey,false)).count;
 }
 
+export type AttachmentSummary={id:string;name:string;mime:string;size:number};
+
+/** Verify the full package once, and expose a read-only catalog. The caller
+ * owns the decoded ciphertext and must discard the catalog on session close.
+ * No plaintext file buffers are retained by the catalog. */
+export async function openVerifiedAttachmentCatalog(pack:EncryptedAttachments,context:AttachmentContext,vaultKey:CryptoKey,assertActive:()=>Promise<void>){
+  context={...context};
+  const {entries,key}=await openManifest(pack,context,vaultKey);
+  for(let i=0;i<entries.length;i++){
+    await assertActive();
+    const file=await readEntry(pack,context,key,entries[i],i);
+    clearAttachmentBytes([file]);
+  }
+  await assertActive();
+  const summaries:AttachmentSummary[]=entries.map(({id,name,mime,size})=>({id,name,mime,size}));
+  return {summaries,async open(id:string){
+    await assertActive();
+    const index=entries.findIndex(entry=>entry.id===id);
+    requireValid(index>=0);
+    const file=await readEntry(pack,context,key,entries[index],index);
+    try{await assertActive();return file;}catch(error){clearAttachmentBytes([file]);throw error;}
+  }};
+}
+async function openManifest(pack:EncryptedAttachments,context:AttachmentContext,vaultKey:CryptoKey){
+  requireValid(pack?.version === 1 && Array.isArray(pack.files) && pack.files.length <= MAX_ATTACHMENT_COUNT);
+  const raw=await open(pack.wrappedKey,vaultKey,contextBytes(context,"key"),32);
+  try{
+    requireValid(raw.byteLength===32);
+    const key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["decrypt"]);
+    const manifest=await open(pack.manifest,key,contextBytes(context,"manifest"),MAX_MANIFEST_BYTES);
+    let entries:unknown;
+    try{entries=JSON.parse(decoder.decode(manifest));}finally{new Uint8Array(manifest).fill(0);}
+    validateManifest(entries);
+    requireValid(entries.length===pack.files.length);
+    return {entries,key};
+  }finally{new Uint8Array(raw).fill(0);}
+}
+async function readEntry(pack:EncryptedAttachments,context:AttachmentContext,key:CryptoKey,entry:ManifestEntry,index:number):Promise<AttachmentInput>{
+  const bytes=await open(pack.files[index],key,contextBytes(context,"file",index),entry.size);
+  try{
+    requireValid(bytes.byteLength===entry.size&&await hash(bytes)===entry.sha256);
+    return {id:entry.id,name:entry.name,mime:entry.mime,bytes};
+  }catch(error){new Uint8Array(bytes).fill(0);throw error;}
+}
 async function inspectAttachments(
   pack:EncryptedAttachments,context:AttachmentContext,vaultKey:CryptoKey,retain:boolean,
 ):Promise<{files:AttachmentInput[];count:number}> {
-  context = { ...context };
-  requireValid(pack?.version === 1 && Array.isArray(pack.files) && pack.files.length <= MAX_ATTACHMENT_COUNT);
-  const raw = await open(pack.wrappedKey, vaultKey, contextBytes(context, "key"), 32);
-  const files: AttachmentInput[] = [];
-  try {
-    requireValid(raw.byteLength === 32);
-    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
-    const manifest = await open(pack.manifest, key, contextBytes(context, "manifest"), MAX_MANIFEST_BYTES);
-    let entries:unknown;
-    try { entries=JSON.parse(decoder.decode(manifest)); } finally { new Uint8Array(manifest).fill(0); }
-    validateManifest(entries);
-    requireValid(entries.length === pack.files.length);
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      const bytes = await open(pack.files[i], key, contextBytes(context, "file", i), entry.size);
-      try {
-        requireValid(bytes.byteLength === entry.size && await hash(bytes) === entry.sha256);
-        if(retain)files.push({ id: entry.id, name: entry.name, mime: entry.mime, bytes });
-        else new Uint8Array(bytes).fill(0);
-      } catch(error) { new Uint8Array(bytes).fill(0); throw error; }
+  context={...context};
+  const {entries,key}=await openManifest(pack,context,vaultKey);
+  const files:AttachmentInput[]=[];
+  try{
+    for(let i=0;i<entries.length;i++){
+      const file=await readEntry(pack,context,key,entries[i],i);
+      if(retain)files.push(file);
+      else clearAttachmentBytes([file]);
     }
     return {files,count:entries.length};
-  } catch(error) { clearAttachmentBytes(files); throw error; }
-  finally {
-    new Uint8Array(raw).fill(0);
-  }
+  }catch(error){clearAttachmentBytes(files);throw error;}
 }

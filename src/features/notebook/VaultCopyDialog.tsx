@@ -103,7 +103,7 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
     try{
       const key=vaultSession.requireKey(userId);
       const p=createLinkedCopyPorts(userId,key,active);
-      const blob=await exportJournalBackup(userId,id,key,browserAttachmentJournal,p.registry.assertActive);
+      const blob=await exportJournalBackup(userId,id,key,browserAttachmentJournal,p.registry.assertActive,p.storage.assertLocalActive);
       await p.registry.assertActive();
       if(!active())return;
       const url=URL.createObjectURL(blob);
@@ -128,7 +128,7 @@ export function VaultCopyDialog({noteId,userId,controller,onClose,onTextOnly}:{n
       await importJournalBackup(file,userId,key,browserAttachmentJournal,p.registry.assertActive,noteId,()=>{
         if(!active())return false;
         try{vaultSession.assertCurrent(userId,key);return true;}catch{return false;}
-      });
+      },p.storage.assertLocalActive);
       const result=await discoverNoteTransfers(userId,noteId,key,browserAttachmentJournal,p.registry.assertActive);
       if(active()){setIds(result.matches);setUnreadableCount(result.unreadableCount);setMessage("استُعيد سجل النقل المحلي المشفر. لم يُرفع أي مرفق.");}
       await refreshUsage(active,p.registry.assertActive);

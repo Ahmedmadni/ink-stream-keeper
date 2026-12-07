@@ -12,6 +12,10 @@ export function VaultPdfPreview({file}:{file:AttachmentInput}) {
   useEffect(()=>{
     let active=true;
     let loading:PDFDocumentLoadingTask|undefined;
+    const dispose=()=>{
+      const task=loading;loading=undefined;
+      if(task)void task.destroy().catch(()=>{});
+    };
     // Separate copy: PDF.js transfers its buffer into the worker.
     const bytes=new Uint8Array(file.bytes.slice(0));
     setDocument(null);setError("");setPage(1);setRendered(false);
@@ -27,12 +31,16 @@ export function VaultPdfPreview({file}:{file:AttachmentInput}) {
         if(!active)return;
         if(doc.numPages<1||doc.numPages>MAX_PDF_PAGES)throw Error("PDF page limit");
         setDocument(doc);
-      }catch{if(active)setError("تعذر عرض هذا المستند أو تجاوز حد المعاينة (200 صفحة).");}
+      }catch{
+        dispose();
+        if(bytes.byteLength)bytes.fill(0);
+        if(active)setError("تعذر عرض هذا المستند أو تجاوز حد المعاينة (200 صفحة).");
+      }
     })();
     return ()=>{
       active=false;
       if(bytes.byteLength)bytes.fill(0);
-      void loading?.destroy().catch(()=>{});
+      dispose();
       const target=canvas.current;
       if(target){target.width=0;target.height=0;}
     };
@@ -55,8 +63,10 @@ export function VaultPdfPreview({file}:{file:AttachmentInput}) {
         const context=target.getContext("2d");
         if(!context)throw Error("Canvas unavailable");
         render=p.render({canvas:target,canvasContext:context,viewport,annotationMode:0});
-        await render.promise;
-        if(active)setRendered(true);
+        try{
+          await render.promise;
+          if(active)setRendered(true);
+        }finally{p.cleanup();}
       }catch{if(active)setError("تعذر عرض الصفحة بأمان.");}
     })();
     return ()=>{active=false;render?.cancel();target.width=0;target.height=0;};

@@ -6,9 +6,12 @@ import { MAX_VAULT_PACKAGE_BYTES } from "./vault-attachment-format";
 /** Not wired into the UI until a durable transfer journal and backup coverage
  * exist. All requests use the current authenticated account and vault key. */
 export function createVaultAttachmentPort(userId: string, key: CryptoKey, stillActive: () => boolean): AttachmentStoragePort {
-  const assertActive = async () => {
+  const assertLocalActive = async () => {
     if (!stillActive()) throw new Error("أُغلقت شاشة النقل.");
     vaultSession.assertCurrent(userId, key);
+  };
+  const assertActive = async () => {
+    await assertLocalActive();
     const { data, error } = await supabase.auth.getUser();
     if (error || data.user?.id !== userId || !stillActive()) throw new Error("تغير الحساب أو انتهت الجلسة.");
     vaultSession.assertCurrent(userId, key);
@@ -18,7 +21,7 @@ export function createVaultAttachmentPort(userId: string, key: CryptoKey, stillA
       throw new Error("مسار الحزمة غير صالح.");
   }
   return {
-    assertActive,
+    assertActive,assertLocalActive,
     async download(path) {
       assertPath(path);
       await assertActive();

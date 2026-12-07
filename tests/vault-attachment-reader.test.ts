@@ -1,5 +1,5 @@
 import { describe,expect,test } from "bun:test";
-import { readLinkedAttachments,clearAttachmentBytes,attachmentPreviewKind } from "../src/features/notebook/vault-attachment-reader";
+import { readLinkedAttachments,verifyLinkedAttachments,openLinkedAttachmentCatalog,clearAttachmentBytes,attachmentPreviewKind } from "../src/features/notebook/vault-attachment-reader";
 import { prepareAttachmentPackage } from "../src/features/notebook/vault-attachment-transfer";
 import { serializeLinkedVaultNoteCopy,type LinkedVaultNoteCopy } from "../src/features/notebook/vault-note";
 import { encryptVaultField } from "../src/lib/vault-crypto";
@@ -22,6 +22,41 @@ describe("linked attachment reader",()=>{
     expect(new TextDecoder().decode(files[0].bytes)).toBe("سر");
     expect(attachmentPreviewKind(files[0])).toBe("text");
     clearAttachmentBytes(files);expect(new Uint8Array(files[0].bytes).every(v=>v===0)).toBe(true);
+  });
+  test("read-only verification uses local guards between frames and rejects tampering",async()=>{
+    const f=await fixture();
+    let localChecks=0;
+    const storage={...f.storage,assertLocalActive:async()=>{localChecks++;if(!f.state.active)throw Error("locked");}};
+    const verify=()=>verifyLinkedAttachments(userId,transferId,f.copy,f.key,f.registry,storage);
+    expect(await verify()).toBe(1);
+    expect(localChecks).toBeGreaterThan(4);
+    const bytes=new Uint8Array(await f.state.body.arrayBuffer());bytes[bytes.length-1]^=1;
+    f.state.body=new Blob([bytes]);
+    await expect(verify()).rejects.toThrow();
+    const g=await fixture();
+    await expect(verifyLinkedAttachments(userId,transferId,g.copy,g.key,g.registry,{...g.storage,assertLocalActive:async()=>{throw Error("locked");}})).rejects.toThrow("locked");
+  });
+  test("verified catalog returns metadata only and opens one file without downloading again",async()=>{
+    const f=await fixture();
+    const catalog=await openLinkedAttachmentCatalog(userId,transferId,f.copy,f.key,f.registry,f.storage);
+    expect(catalog.summaries).toEqual([{id:"file",name:"secret.txt",mime:"text/plain",size:4}]);
+    expect(f.state.reads).toBe(1);
+    const selected=await catalog.open("file");
+    expect(new TextDecoder().decode(selected.bytes)).toBe("سر");
+    clearAttachmentBytes([selected]);
+    const next=await catalog.open("file");
+    expect(new TextDecoder().decode(next.bytes)).toBe("سر");
+    clearAttachmentBytes([next]);
+    expect(f.state.reads).toBe(1);
+    await expect(catalog.open("unknown")).rejects.toThrow();
+    f.state.active=false;
+    await expect(catalog.open("file")).rejects.toThrow("locked");
+  });
+  test("catalog refuses a corrupted linked package before showing metadata",async()=>{
+    const f=await fixture();
+    const bytes=new Uint8Array(await f.state.body.arrayBuffer());bytes[bytes.length-1]^=1;
+    f.state.body=new Blob([bytes]);
+    await expect(openLinkedAttachmentCatalog(userId,transferId,f.copy,f.key,f.registry,f.storage)).rejects.toThrow();
   });
   test("wrong reference or owner rejects before download",async()=>{
     const f=await fixture();f.saved.reference.sha256="0".repeat(64);
