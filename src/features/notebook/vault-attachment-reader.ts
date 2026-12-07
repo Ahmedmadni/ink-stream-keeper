@@ -1,7 +1,7 @@
 import { digest } from "../backup/format";
 import { decryptVaultField } from "../../lib/vault-crypto";
 import { decodeAttachmentBlob,MAX_VAULT_PACKAGE_BYTES } from "./vault-attachment-format";
-import { decryptAttachments, verifyAttachmentPackage, clearAttachmentBytes, type AttachmentInput } from "./vault-attachments";
+import { decryptAttachments, verifyAttachmentPackage, openVerifiedAttachmentCatalog, clearAttachmentBytes, type AttachmentInput, type AttachmentSummary } from "./vault-attachments";
 import { attachmentPackagePath, type AttachmentStoragePort } from "./vault-attachment-transfer";
 import { serializeLinkedVaultNoteCopy, type LinkedVaultNoteCopy } from "./vault-note";
 import type { LinkedNoteCommitPort } from "./linked-note-copy";
@@ -43,6 +43,23 @@ export async function readLinkedAttachments(userId:string,entryId:string,copy:Li
     await registry.assertActive();await storage.assertActive();
     return files;
   } catch(error) {clearAttachmentBytes(files);throw error;}
+}
+export type LinkedAttachmentCatalog={summaries:AttachmentSummary[];open(id:string):Promise<AttachmentInput>};
+/** A catalog is scoped to the caller's active session. It verifies the full
+ * immutable package first; previews decrypt only the selected attachment. */
+export async function openLinkedAttachmentCatalog(userId:string,entryId:string,copy:LinkedVaultNoteCopy,key:CryptoKey,
+  registry:Pick<LinkedNoteCommitPort,"assertActive"|"read">,storage:AttachmentStoragePort):Promise<LinkedAttachmentCatalog>{
+  const {body,context,count,fail}=await readVerifiedLink(userId,entryId,copy,key,registry,storage);
+  const local=()=>storage.assertLocalActive?storage.assertLocalActive():storage.assertActive();
+  const catalog=await openVerifiedAttachmentCatalog(await decodeAttachmentBlob(body,local),context,key,local);
+  if(catalog.summaries.length!==count)throw fail();
+  await registry.assertActive();await storage.assertActive();
+  return {summaries:catalog.summaries,async open(id){
+    await registry.assertActive();await storage.assertActive();
+    const file=await catalog.open(id);
+    try{await registry.assertActive();await storage.assertActive();return file;}
+    catch(error){clearAttachmentBytes([file]);throw error;}
+  }};
 }
 /** Validate the durable link and every file without retaining plaintext attachments. */
 export async function verifyLinkedAttachments(userId:string,entryId:string,copy:LinkedVaultNoteCopy,key:CryptoKey,
