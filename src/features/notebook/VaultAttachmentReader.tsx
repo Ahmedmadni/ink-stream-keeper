@@ -14,12 +14,34 @@ function AudioPreview({file}:{file:AttachmentInput}) {
     const element=ref.current;
     if(!element)return;
     setError(false);
+    if(document.hidden||vaultSession.isLocked())return;
     const url=URL.createObjectURL(new Blob([file.bytes],{type:file.mime}));
+    let released=false;
+    const release=()=>{
+      if(released)return;
+      released=true;
+      element.removeEventListener("error",failed);
+      element.pause();
+      element.removeAttribute("src");
+      element.load();
+      URL.revokeObjectURL(url);
+    };
+    function failed(){release();setError(true);}
+    const hide=()=>{if(document.hidden)release();};
     element.setAttribute("disableremoteplayback","");
+    element.addEventListener("error",failed);
+    const unsubscribe=vaultSession.subscribe(release);
+    document.addEventListener("visibilitychange",hide);
+    window.addEventListener("pagehide",release);
     element.src=url;
-    return ()=>{element.pause();element.removeAttribute("src");element.load();URL.revokeObjectURL(url);};
+    return ()=>{
+      unsubscribe();
+      document.removeEventListener("visibilitychange",hide);
+      window.removeEventListener("pagehide",release);
+      release();
+    };
   },[file]);
-  return <><audio ref={ref} controls preload="metadata" controlsList="nodownload noremoteplayback" onError={()=>setError(true)} className="w-full" aria-label="تشغيل التسجيل المحمي"/>{error&&<p role="alert" className="text-sm text-destructive">صيغة الصوت غير مدعومة على هذا الجهاز.</p>}</>;
+  return <><audio ref={ref} controls preload="metadata" controlsList="nodownload noremoteplayback" className="w-full" aria-label="تشغيل التسجيل المحمي"/>{error&&<p role="alert" className="text-sm text-destructive">صيغة الصوت غير مدعومة على هذا الجهاز. المرفق الأصلي محفوظ.</p>}</>;
 }
 
 function RasterPreview({file}:{file:AttachmentInput}) {
@@ -67,7 +89,7 @@ export function VaultAttachmentReader({copy,entryId,userId}:{copy:LinkedVaultNot
       if(held.current)clearAttachmentBytes([held.current]);
       held.current=null;unsub();document.removeEventListener("visibilitychange",hide);
     };
-  },[userId,entryId,copy.attachments.sha256,copy.copiedAt,copy.title,copy.content]);
+  },[userId,entryId,copy.attachments.noteId,copy.attachments.transferId,copy.attachments.count,copy.attachments.size,copy.attachments.sha256,copy.copiedAt,copy.title,copy.content]);
   const load=async()=>{
     if(document.hidden||!mounted.current)return;
     close();
