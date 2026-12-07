@@ -6,6 +6,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export type PreparedAttachmentPackage = Readonly<{ context: Readonly<AttachmentContext>; body: Blob }>;
 export interface AttachmentStoragePort {
   assertActive(): Promise<void>;
+  /** Local lock/account guard for CPU and Blob operations, not server authorization. */
+  assertLocalActive?(): Promise<void>;
   uploadNew(path: string, body: Blob): Promise<void>;
   download(path: string): Promise<Blob | null>;
 }
@@ -55,8 +57,9 @@ export async function uploadAndVerifyAttachmentPackage(
   const path = attachmentPackagePath(context);
   const body = prepared.body;
   await port.assertActive();
+  const local=()=>port.assertLocalActive?port.assertLocalActive():port.assertActive();
   // Do not retain the first complete ciphertext buffer during network I/O.
-  await verifyAttachmentPackage(await decodeAttachmentBlob(body,()=>port.assertActive()), context, key);
+  await verifyAttachmentPackage(await decodeAttachmentBlob(body,local), context, key);
   await port.assertActive();
   let stored = await port.download(path);
   await port.assertActive();
@@ -72,8 +75,8 @@ export async function uploadAndVerifyAttachmentPackage(
     await port.assertActive();
   }
   if (!stored) throw new Error("لم يُتحقق من رفع المرفقات. أعد المحاولة بالحزمة نفسها؛ الأصل محفوظ.");
-  if (!await sameAttachmentBytes(body, stored, () => port.assertActive())) throw new Error("تعارض في الحزمة المخزنة؛ لم تُستبدل ولم يُحذف الأصل.");
-  const verifiedFileCount = await verifyAttachmentPackage(await decodeAttachmentBlob(stored,()=>port.assertActive()), context, key);
+  if (!await sameAttachmentBytes(body, stored, local)) throw new Error("تعارض في الحزمة المخزنة؛ لم تُستبدل ولم يُحذف الأصل.");
+  const verifiedFileCount = await verifyAttachmentPackage(await decodeAttachmentBlob(stored,local), context, key);
   await port.assertActive();
   return { path, verifiedFileCount };
 }
@@ -89,7 +92,7 @@ export async function recoverAttachmentPackage(
   const stored = await port.download(path);
   await port.assertActive();
   if (!stored) throw new Error("حزمة المرفقات غير موجودة.");
-  const files = await decryptAttachments(await decodeAttachmentBlob(stored,()=>port.assertActive()), snapshot, key);
+  const files = await decryptAttachments(await decodeAttachmentBlob(stored,()=>port.assertLocalActive?port.assertLocalActive():port.assertActive()), snapshot, key);
   try { await port.assertActive(); return files; }
   catch(error) { clearAttachmentBytes(files); throw error; }
 }
