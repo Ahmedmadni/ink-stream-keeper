@@ -5,6 +5,7 @@ import { attachmentPreviewKind, clearAttachmentBytes, openLinkedAttachmentCatalo
 import type { AttachmentInput, AttachmentSummary } from "./vault-attachments";
 import type { LinkedVaultNoteCopy } from "./vault-note";
 import { VaultPdfPreview } from "./VaultPdfPreview";
+import { rasterPreviewDimensions } from "./vault-raster-policy";
 
 function AudioPreview({file}:{file:AttachmentInput}) {
   const ref=useRef<HTMLAudioElement>(null);
@@ -23,12 +24,16 @@ function AudioPreview({file}:{file:AttachmentInput}) {
 
 function RasterPreview({file}:{file:AttachmentInput}) {
   const [url,setUrl]=useState("");
+  const [error,setError]=useState(false);
   useEffect(()=>{
+    setUrl("");setError(false);
+    if(!rasterPreviewDimensions(file.bytes,file.mime)){setError(true);return;}
     const objectUrl=URL.createObjectURL(new Blob([file.bytes],{type:file.mime}));
     setUrl(objectUrl);
     return ()=>URL.revokeObjectURL(objectUrl);
   },[file]);
-  return url?<img src={url} alt={file.name} className="max-h-80 max-w-full rounded-lg object-contain mx-auto" />:null;
+  if(error)return <p role="alert" className="text-sm text-destructive">تعذر عرض الصورة أو تجاوزت حد أبعاد المعاينة. المرفق الأصلي محفوظ.</p>;
+  return url?<img src={url} alt={file.name} onError={()=>setError(true)} className="max-h-80 max-w-full rounded-lg object-contain mx-auto" />:null;
 }
 export function VaultAttachmentReader({copy,entryId,userId}:{copy:LinkedVaultNoteCopy;entryId:string;userId:string}) {
   const [files,setFiles]=useState<AttachmentSummary[]|null>(null);
