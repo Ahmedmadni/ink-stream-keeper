@@ -1,5 +1,5 @@
 import { encryptAttachments, decryptAttachments, verifyAttachmentPackage, clearAttachmentBytes, type AttachmentContext, type AttachmentInput } from "./vault-attachments";
-import { encodeAttachmentPackage, decodeAttachmentPackage, MAX_VAULT_PACKAGE_BYTES } from "./vault-attachment-format";
+import { encodeAttachmentPackage, decodeAttachmentBlob, MAX_VAULT_PACKAGE_BYTES } from "./vault-attachment-format";
 
 export const VAULT_ATTACHMENT_BUCKET = "vault-attachment-packages";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -14,12 +14,6 @@ export function attachmentPackagePath(context: AttachmentContext): string {
   if (![context.userId, context.noteId, context.transferId].every(id => UUID.test(id)))
     throw new Error("معرف حزمة المرفقات غير صالح.");
   return context.userId + "/" + context.transferId + ".mfa";
-}
-
-async function readBody(blob: Blob): Promise<ArrayBuffer> {
-  if (!(blob instanceof Blob) || blob.size > MAX_VAULT_PACKAGE_BYTES)
-    throw new Error("حجم حزمة المرفقات غير صالح.");
-  return blob.arrayBuffer();
 }
 
 const COMPARE_CHUNK_BYTES=256*1024;
@@ -62,7 +56,7 @@ export async function uploadAndVerifyAttachmentPackage(
   const body = prepared.body;
   await port.assertActive();
   // Do not retain the first complete ciphertext buffer during network I/O.
-  await verifyAttachmentPackage(decodeAttachmentPackage(await readBody(body)), context, key);
+  await verifyAttachmentPackage(await decodeAttachmentBlob(body,()=>port.assertActive()), context, key);
   await port.assertActive();
   let stored = await port.download(path);
   await port.assertActive();
@@ -79,7 +73,7 @@ export async function uploadAndVerifyAttachmentPackage(
   }
   if (!stored) throw new Error("لم يُتحقق من رفع المرفقات. أعد المحاولة بالحزمة نفسها؛ الأصل محفوظ.");
   if (!await sameAttachmentBytes(body, stored, () => port.assertActive())) throw new Error("تعارض في الحزمة المخزنة؛ لم تُستبدل ولم يُحذف الأصل.");
-  const verifiedFileCount = await verifyAttachmentPackage(decodeAttachmentPackage(await readBody(stored)), context, key);
+  const verifiedFileCount = await verifyAttachmentPackage(await decodeAttachmentBlob(stored,()=>port.assertActive()), context, key);
   await port.assertActive();
   return { path, verifiedFileCount };
 }
@@ -95,7 +89,7 @@ export async function recoverAttachmentPackage(
   const stored = await port.download(path);
   await port.assertActive();
   if (!stored) throw new Error("حزمة المرفقات غير موجودة.");
-  const files = await decryptAttachments(decodeAttachmentPackage(await readBody(stored)), snapshot, key);
+  const files = await decryptAttachments(await decodeAttachmentBlob(stored,()=>port.assertActive()), snapshot, key);
   try { await port.assertActive(); return files; }
   catch(error) { clearAttachmentBytes(files); throw error; }
 }
