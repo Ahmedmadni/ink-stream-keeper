@@ -43,22 +43,29 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
     };
   }, [onClose]);
   async function run(download: boolean) {
-    if(running.current)return;
-    if(!download&&hasReviewedEdits(text,selectedCandidate)&&!window.confirm("إعادة التعرف ستستبدل النص الذي عدّلته. هل تريد المتابعة؟"))return;
+    if(running.current||document.hidden||(!download&&!source.input))return;
+    let context="";
+    if(!download){
+      try{context=validateRecognitionPreContext(preContext);}
+      catch(e){setError(e instanceof Error?e.message:"السياق السابق غير صالح.");return;}
+    }
+    if(!download&&hasReviewedEdits(text,selectedCandidate)&&!window.confirm("إذا نجح التعرف الجديد فسيستبدل النص الذي عدّلته. هل تريد المتابعة؟"))return;
     if(download&&!wifiOnly&&!window.confirm("سيُسمح بتنزيل نموذج التعرف عبر بيانات الجوال، وقد يستهلك ذلك بيانات إضافية. هل تريد المتابعة؟"))return;
     running.current=true;
     const ticket = ++epoch.current;
     setOperation(download?"download":"recognize");setBusy(true); setError("");
-    if(!download){setCandidates([]);setText("");setSelectedCandidate(null);}
     try {
       const { handwriting } = await import("@/services/handwriting");
+      if(ticket!==epoch.current||document.hidden)return;
       if (download) { await handwriting.download({wifiOnly});const current=await handwriting.status();if(ticket===epoch.current){if(!current.supported||!current.ready)throw Error("لم يكتمل تنزيل نموذج العربية. أعد المحاولة.");setStatus("ready");} }
       else if (source.input) {
-        const context=validateRecognitionPreContext(preContext);
         const suggestions = await handwriting.recognize({...source.input,...(context?{preContext:context}:{})});
-        if (ticket !== epoch.current) return;
-        setCandidates(suggestions); setText(suggestions[0] || "");setSelectedCandidate(suggestions[0]??null);
-        if (!suggestions.length) setError("لم يتعرف المحرك على هذا الجزء. جرب كلمة أو سطرًا أوضح.");
+        if (ticket !== epoch.current||document.hidden) return;
+        if (!suggestions.length) {
+          setError("لم يتعرف المحرك على هذا الجزء. لم يتغير النص السابق؛ جرب كلمة أو سطرًا أوضح.");
+          return;
+        }
+        setCandidates(suggestions);setText(suggestions[0]);setSelectedCandidate(suggestions[0]);
       }
     } catch (e) { if (ticket === epoch.current) setError(e instanceof Error ? e.message : "تعذرت العملية. أعد المحاولة."); }
     finally { if (ticket === epoch.current) {running.current=false;setBusy(false);setOperation(null);} }
@@ -72,6 +79,7 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
     finally{if(ticket===epoch.current){running.current=false;setBusy(false);setOperation(null);}}
   }
   function chooseCandidate(candidate:string){
+    if(running.current||document.hidden)return;
     if(hasReviewedEdits(text,selectedCandidate)&&!window.confirm("استبدال النص الذي عدّلته بهذا الاقتراح؟"))return;
     setSelectedCandidate(candidate);setText(candidate);
   }
@@ -115,11 +123,13 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
         {operation==="recognize"&&<button type="button" onClick={()=>void cancelRecognition()} className="min-h-11 w-full rounded-xl border border-border px-3 text-sm">إلغاء التعرف الحالي</button>}
         {status === "ready" && <button type="button" disabled={busy} className="min-h-11 rounded-xl border border-border px-3 text-xs text-muted-foreground"
           onClick={async () => {
-            if(running.current)return;running.current=true;
+            if(running.current||document.hidden)return;running.current=true;
             const ticket = ++epoch.current; setOperation("remove");setBusy(true); setError("");
             try {
-              const { handwriting } = await import("@/services/handwriting"); await handwriting.remove();
-              if (ticket === epoch.current) { setStatus("missing"); setCandidates([]); setText("");setSelectedCandidate(null); }
+              const { handwriting } = await import("@/services/handwriting");
+              if(ticket!==epoch.current||document.hidden)return;
+              await handwriting.remove();
+              if (ticket === epoch.current) setStatus("missing");
             } catch { if (ticket === epoch.current) setError("تعذر إزالة النموذج. أعد المحاولة لاحقًا."); }
             finally { if (ticket === epoch.current) {running.current=false;setBusy(false);setOperation(null);} }
           }}>إزالة نموذج العربية من الجهاز</button>}
@@ -128,11 +138,11 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!!candidates.length && <div className="space-y-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="اقتراحات التعرف">
-          {candidates.map((candidate, index) => <button type="button" key={index} aria-pressed={candidate===selectedCandidate} onClick={() => chooseCandidate(candidate)}
+          {candidates.map((candidate, index) => <button type="button" key={index} disabled={busy} aria-pressed={candidate===selectedCandidate} onClick={() => chooseCandidate(candidate)}
             className={"min-h-11 rounded-xl border border-border px-3 text-sm "+(candidate===selectedCandidate?"bg-primary text-primary-foreground":"bg-secondary")}>{candidate}</button>)}
         </div>
         <label className="block text-sm">راجع النص وعدله
-          <textarea aria-label="النص المقترح للكتابة" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000}
+          <textarea aria-label="النص المقترح للكتابة" value={text} disabled={busy} onChange={(e) => {if(!running.current)setText(e.target.value);}} maxLength={5000}
             className="mt-2 min-h-32 w-full rounded-xl border border-border bg-background p-3 text-2xl leading-10 outline-none"
             style={{ fontFamily: font === "ruqaa" ? '"Aref Ruqaa",serif' : '"IBM Plex Sans Arabic",sans-serif' }}/>
         </label>
@@ -158,6 +168,7 @@ export function HandwritingPanel({ page, selection, onClose, onAddPage }: {
         <button type="button" disabled={!text.trim()} aria-expanded={showPreview} onClick={()=>setShowPreview(v=>!v)} className="min-h-11 w-full rounded-xl border border-border text-sm">{showPreview?"إخفاء معاينة الصفحة":"معاينة الصفحة قبل الحفظ"}</button>
         {showPreview&&text.trim()&&<RecognitionPagePreview page={recognizedTextPage(page,text,font,format)}/>}
         <button type="button" disabled={!text.trim() || busy} onClick={() => {
+          if(running.current||document.hidden)return;
           try { if (onAddPage(text, font,format)) onClose(); else setError("تعذر إضافة الصفحة. تحقق من حد الصفحات ومساحة الحفظ قبل المحاولة مجددًا."); }
           catch (e) { setError(e instanceof Error ? e.message : "تعذر حفظ الصفحة."); }
         }}
