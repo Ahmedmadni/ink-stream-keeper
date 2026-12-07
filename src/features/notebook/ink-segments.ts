@@ -195,31 +195,53 @@ export function inkOutline(centers: Center[]): string {
   return `M ${left.map(str).join(" L ")} A ${f(last.r)} ${f(last.r)} 0 0 0 ${str(right[right.length - 1])} L ${right.reverse().map(str).join(" L ")} A ${f(first.r)} ${f(first.r)} 0 0 0 ${str(left[0])} Z`;
 }
 
-function capsuleRange(p: Center, q: Center, a: Point, b: Point, radius: number): InkRange | null {
-  const dx = q.x - p.x, dy = q.y - p.y, length2 = dx * dx + dy * dy;
-  const intervals: InkRange[] = [];
-  for (const [x, y] of [a, b]) {
-    const ox = p.x - x, oy = p.y - y;
-    if (length2 < EPS) { if (ox * ox + oy * oy <= radius * radius) return [0, 1]; continue; }
-    const projection = ox * dx + oy * dy, discriminant = projection ** 2 - length2 * (ox * ox + oy * oy - radius ** 2);
-    if (discriminant < 0) continue;
-    const lo = Math.max(0, (-projection - Math.sqrt(discriminant)) / length2);
-    const hi = Math.min(1, (-projection + Math.sqrt(discriminant)) / length2);
-    if (hi > lo) intervals.push([lo, hi]);
+/** Intersect a linearly tapered ink segment with a swept circular eraser.
+ * Work in physical sheet coordinates. The closest point on the eraser
+ * sweep is piecewise either an endpoint or its interior projection. */
+export function inkContactRange(p:Center,q:Center,a:Point,b:Point,radius:number):InkRange|null{
+  const dx=q.x-p.x,dy=q.y-p.y,vx=b[0]-a[0],vy=b[1]-a[1],length2=vx*vx+vy*vy;
+  const r=radius+p.r,dr=q.r-p.r;
+  const ox=p.x-a[0],oy=p.y-a[1];
+  const u=length2>EPS?(ox*vx+oy*vy)/length2:0;
+  const du=length2>EPS?(dx*vx+dy*vy)/length2:0;
+  const breaks=[0,1];
+  if(du!==0)for(const edge of [0,1]){
+    const t=(edge-u)/du;
+    if(t>0&&t<1)breaks.push(t);
   }
-  const vx = b[0] - a[0], vy = b[1] - a[1], length = Math.hypot(vx, vy);
-  if (length > EPS) {
-    let lo = 0, hi = 1;
-    const restrict = (value: number, delta: number, min: number, max: number) => {
-      if (Math.abs(delta) < EPS) return value >= min && value <= max;
-      const u = (min - value) / delta, v = (max - value) / delta;
-      lo = Math.max(lo, Math.min(u, v)); hi = Math.min(hi, Math.max(u, v)); return hi > lo;
-    };
-    if (restrict(((p.x - a[0]) * vx + (p.y - a[1]) * vy) / length, (dx * vx + dy * vy) / length, 0, length) &&
-        restrict((vx * (p.y - a[1]) - vy * (p.x - a[0])) / length, (vx * dy - vy * dx) / length, -radius, radius))
-      intervals.push([lo, hi]);
+  breaks.sort((x,y)=>x-y);
+  const hits:InkRange[]=[];
+  for(let i=1;i<breaks.length;i++){
+    const lo=breaks[i-1],hi=breaks[i],mid=(lo+hi)/2;
+    const projection=u+du*mid;
+    let x=ox,y=oy,sx=dx,sy=dy;
+    if(length2>EPS&&projection>=1){x-=vx;y-=vy;}
+    else if(length2>EPS&&projection>0){x-=u*vx;y-=u*vy;sx-=du*vx;sy-=du*vy;}
+    const A=sx*sx+sy*sy-dr*dr,B=2*(x*sx+y*sy-r*dr),C=x*x+y*y-r*r;
+    const roots=[lo,hi];
+    const add=(t:number)=>{if(Number.isFinite(t)&&t>lo&&t<hi)roots.push(t);};
+    if(Math.abs(A)<=1e-12*Math.max(1,Math.abs(B),Math.abs(C))){
+      if(B!==0)add(-C/B);
+    }else{
+      const disc=B*B-4*A*C;
+      if(disc>=0){
+        const stable=-.5*(B+(B>=0?1:-1)*Math.sqrt(disc));
+        if(stable===0)add(-B/(2*A));
+        else{add(stable/A);add(C/stable);}
+      }
+    }
+    roots.sort((x,y)=>x-y);
+    // Evaluate using geometric distances (avoids cancellation near roots).
+    const gap=(t:number)=>Math.hypot(x+sx*t,y+sy*t)-(r+dr*t);
+    for(let k=0;k<roots.length;k++){
+      const t=roots[k];
+      if(gap(t)<=1e-9)hits.push([t,t]); // Tangency is a valid selection.
+      if(k&&gap((roots[k-1]+t)/2)<=0)hits.push([roots[k-1],t]);
+    }
   }
-  return intervals.length ? [Math.min(...intervals.map((r) => r[0])), Math.max(...intervals.map((r) => r[1]))] : null;
+  // Distance to a convex segment minus a linear nonnegative radius is convex;
+  // the union of contacts is therefore a single interval.
+  return hits.length?[Math.min(...hits.map(v=>v[0])),Math.max(...hits.map(v=>v[1]))]:null;
 }
 function mergeRanges(ranges: InkRange[]): InkRange[] {
   const merged: InkRange[] = [];
@@ -246,12 +268,12 @@ export function eraseInkSegments(strokes: InkStroke[], from: Point, to: Point, r
     const cuts: InkRange[] = [];
     for (const run of visibleInkRuns(stroke, aspect)) {
       if (run.length === 1) {
-        if (capsuleRange(run[0], run[0], a, b, radius + run[0].r)) cuts.push([0, 1]);
+        if (inkContactRange(run[0], run[0], a, b, radius)) cuts.push([0, 1]);
         continue;
       }
       for (let i = 1; i < run.length; i++) {
         const p = run[i - 1], q = run[i];
-        const cut = capsuleRange(p, q, a, b, radius + Math.max(p.r, q.r));
+        const cut = inkContactRange(p, q, a, b, radius);
         if (cut && cut[1] - cut[0] > EPS) cuts.push([p.t + (q.t - p.t) * cut[0], p.t + (q.t - p.t) * cut[1]]);
       }
     }
