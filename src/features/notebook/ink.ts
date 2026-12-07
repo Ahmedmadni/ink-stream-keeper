@@ -1,5 +1,5 @@
 import { inkPath, type InkStroke, type NotebookPage } from "./model";
-import { cutInkPath, inkOutline, visibleInkRuns, visibleInkBounds, inkWorldPoints } from "./ink-segments";
+import { cutInkPath, inkOutline, visibleInkRuns, visibleInkBounds, inkWorldPoints, inkContactRange } from "./ink-segments";
 
 export type Point = [number, number];
 export type ShapeTool = "line" | "rectangle" | "ellipse" | "arrow";
@@ -28,24 +28,13 @@ export function inkShape(stroke: InkStroke, aspect = 1): { d: string; fill: bool
     : inkPath(inkWorldPoints(stroke).map(([x, y]) => [x, y * aspect]), stroke.smoothing ?? true), fill: false };
 }
 
-function distanceToSegment(point: Point, start: Point, end: Point): number {
-  const dx = end[0] - start[0], dy = end[1] - start[1];
-  const t = Math.max(0, Math.min(1, ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(point[0] - start[0] - t * dx, point[1] - start[1] - t * dy);
-}
-
-/** Swept eraser, including between sparse pointer events. */
+/** Swept hit testing uses the same tapered contact geometry as the segment
+ * eraser, including stationary dots, tangencies and sparse pointer events. */
 export function hitStroke(stroke: InkStroke, from: Point, to: Point, radius: number, aspect = 1): boolean {
+  if(![...from,...to,radius,aspect].every(Number.isFinite)||radius<0||aspect<=0)return false;
   const a: Point = [from[0], from[1] * aspect], b: Point = [to[0], to[1] * aspect];
   for (const points of visibleInkRuns(stroke, aspect)) for (let i = 0; i < points.length; i++) {
-    const prev = points[Math.max(0, i - 1)], next = points[i];
-    const c: Point = [prev.x, prev.y], d: Point = [next.x, next.y];
-    const limit = radius + Math.max(prev.r, next.r);
-    if (Math.min(distanceToSegment(c, a, b), distanceToSegment(d, a, b),
-      distanceToSegment(a, c, d), distanceToSegment(b, c, d)) <= limit) return true;
-    // Intersecting segments can have all endpoints outside the brush radius.
-    const cross = (p: Point, q: Point, r: Point) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-    if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return true;
+    if(inkContactRange(points[Math.max(0,i-1)],points[i],a,b,radius))return true;
   }
   return false;
 }
