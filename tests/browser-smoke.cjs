@@ -1620,6 +1620,8 @@ let offlineSyncWrites=0,offlineSyncLoseAck=false,offlineSyncReady=false;
             if (method === "deleteModel") { state.inkReady = false; return {}; }
             if (method === "recognize") {
               if (state.holdInk) return new Promise((resolve) => { state.finishInk = resolve; });
+              if (state.failInk) throw new Error("تعذر التعرف التجريبي");
+              if (state.emptyInk) return { candidates: [], language: "ar" };
               return { candidates: ["قيد محاسبي ١٥٠٠ ريال", "قيد محاسبي 1500 ريال"], language: "ar" };
             }
             if (method === "cancel" && state.finishInk) { state.finishInk({ candidates: ["نتيجة متأخرة"], language: "ar" }); state.finishInk = null; }
@@ -1752,7 +1754,27 @@ let offlineSyncWrites=0,offlineSyncLoseAck=false,offlineSyncReady=false;
     const handwritingDialog = page.getByRole("dialog");
     await handwritingDialog.getByRole("button", { name: "تنزيل نموذج العربية", exact: true }).click();
     await handwritingDialog.getByRole("button", { name: "اقتراح نص من الحبر", exact: true }).click();
-    await handwritingDialog.getByLabel("النص المقترح للكتابة", { exact: true }).fill("قيد محاسبي ١٥٠٠ ريال بعد المراجعة");
+    const reviewedInk=handwritingDialog.getByLabel("النص المقترح للكتابة", { exact: true });
+    const reviewedValue="قيد محاسبي ١٥٠٠ ريال بعد المراجعة";
+    await reviewedInk.fill(reviewedValue);
+    const recognizeAgain=handwritingDialog.getByRole("button",{name:"اقتراح نص من الحبر",exact:true});
+    for(const mode of ["failInk","emptyInk","holdInk"]){
+      await page.evaluate(mode=>{window.__nativeState[mode]=true;},mode);
+      page.once("dialog",dialog=>dialog.accept());
+      await recognizeAgain.click();
+      if(mode==="holdInk"){
+        await page.waitForFunction(()=>typeof window.__nativeState.finishInk==="function");
+        await handwritingDialog.getByRole("button",{name:"إلغاء التعرف الحالي",exact:true}).click();
+      }
+      await recognizeAgain.waitFor();
+      assert.equal(await reviewedInk.inputValue(),reviewedValue,"unsuccessful recognition must preserve reviewed text");
+      await page.evaluate(mode=>{window.__nativeState[mode]=false;},mode);
+    }
+    await handwritingDialog.getByRole("button",{name:"إزالة نموذج العربية من الجهاز",exact:true}).click();
+    await handwritingDialog.getByRole("button",{name:"تنزيل نموذج العربية",exact:true}).waitFor();
+    assert.equal(await reviewedInk.inputValue(),reviewedValue,"removing the model must not delete reviewed text");
+    await handwritingDialog.getByRole("button",{name:"تنزيل نموذج العربية",exact:true}).click();
+    await recognizeAgain.waitFor();
     await handwritingDialog.getByRole("button", { name: "حفظ صفحة بالنص المنسق", exact: true }).click();
     await page.getByRole("tab", { name: "صفحة 3", exact: true }).waitFor();
     await page.locator("[data-notebook-paper] .ProseMirror").getByText("قيد محاسبي ١٥٠٠ ريال بعد المراجعة", { exact: true }).waitFor();
