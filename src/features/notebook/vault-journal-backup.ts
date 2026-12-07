@@ -1,6 +1,6 @@
 import {readPreparedAttachment,type AttachmentJournalStore,type JournalRecord} from "./vault-attachment-journal";
 import {attachmentPackagePath} from "./vault-attachment-transfer";
-import {decodeAttachmentPackage,MAX_VAULT_PACKAGE_BYTES} from "./vault-attachment-format";
+import {decodeAttachmentBlob,MAX_VAULT_PACKAGE_BYTES} from "./vault-attachment-format";
 import {verifyAttachmentPackage} from "./vault-attachments";
 
 const MAGIC=[77,70,74,49]; // MFJ1
@@ -11,7 +11,7 @@ function fail():never{throw Error("نسخة سجل النقل غير صالحة 
 function path(userId:string,transferId:string){return attachmentPackagePath({userId,noteId:transferId,transferId});}
 async function authenticate(record:JournalRecord,userId:string,key:CryptoKey,active:Active){
  const {prepared}=await readPreparedAttachment(userId,record.transferId,key,{get:async()=>record,add:async()=>{throw Error("Read only");}},active);
- const count=await verifyAttachmentPackage(decodeAttachmentPackage(await prepared.body.arrayBuffer()),prepared.context,key);
+ const count=await verifyAttachmentPackage(await decodeAttachmentBlob(prepared.body,active),prepared.context,key);
  await active();
  return {count,noteId:prepared.context.noteId};
 }
