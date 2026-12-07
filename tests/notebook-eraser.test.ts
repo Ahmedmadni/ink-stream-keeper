@@ -119,3 +119,34 @@ describe("non-destructive ink segment eraser", () => {
     expect(() => eraseInkSegments([line()], [NaN, 0], [1, 1], 10)).toThrow();
   });
 });
+
+test("tapered contact respects local width rather than the thickest endpoint",()=>{
+ const stroke={...line(),width:20,pressures:[0,1]},input=[stroke];
+ for(const aspect of [.707,1,1.414]){
+  const thin:[number,number]=[110,500+7/aspect],thick:[number,number]=[890,500+7/aspect];
+  expect(hitStroke(stroke,thin,thin,1,aspect)).toBe(false);
+  expect(eraseInkSegments(input,thin,thin,1,aspect)).toBe(input);
+  expect(hitStroke(stroke,thick,thick,1,aspect)).toBe(true);
+  expect(eraseInkSegments(input,thick,thick,1,aspect)).not.toBe(input);
+  const cut=eraseInkSegments(input,[500,400],[500,600],1,aspect)[0];
+  expect(cut.cuts![0][0]).toBeCloseTo(396.5/807.5,9);
+  expect(cut.cuts![0][1]).toBeCloseTo(403.5/792.5,9);
+  expect(cut.points).toBe(stroke.points);expect(cut.pressures).toBe(stroke.pressures);expect(cut.times).toBe(stroke.times);
+  expect(inkShape(cut,aspect).d).not.toMatch(/NaN|Infinity/);
+ }
+});
+test("tangent selection is not a destructive zero-length cut",()=>{
+ const stroke=line(),input=[stroke];
+ expect(hitStroke(stroke,[100,503],[100,503],1)).toBe(true);
+ expect(eraseInkSegments(input,[100,503],[100,503],1)).toBe(input);
+ expect(hitStroke(stroke,[100,503.01],[100,503.01],1)).toBe(false);
+});
+test("stationary pressure contact finds the larger disk without shifting its center",()=>{
+ const stroke={...line(),width:20,points:[[500,500],[500,500]] as InkStroke["points"],pressures:[0,1]};
+ expect(hitStroke(stroke,[508,500],[508,500],1)).toBe(true);
+ expect(hitStroke(stroke,[512,500],[512,500],1)).toBe(false);
+ const result=eraseInkSegments([stroke],[508,500],[508,500],1)[0];
+ expect(result.points).toBe(stroke.points);
+ expect(result.cuts![0][0]).toBeCloseTo(.6,9);
+ expect(result.cuts![0][1]).toBe(1);
+});
