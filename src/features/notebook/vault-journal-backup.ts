@@ -9,27 +9,27 @@ export const MAX_JOURNAL_BACKUP_BYTES=HEADER+MAX_METADATA+MAX_VAULT_PACKAGE_BYTE
 type Active=()=>Promise<void>;
 function fail():never{throw Error("نسخة سجل النقل غير صالحة أو غير مطابقة للحساب.");}
 function path(userId:string,transferId:string){return attachmentPackagePath({userId,noteId:transferId,transferId});}
-async function authenticate(record:JournalRecord,userId:string,key:CryptoKey,active:Active){
+async function authenticate(record:JournalRecord,userId:string,key:CryptoKey,active:Active,local:Active){
  const {prepared}=await readPreparedAttachment(userId,record.transferId,key,{get:async()=>record,add:async()=>{throw Error("Read only");}},active);
- const count=await verifyAttachmentPackage(await decodeAttachmentBlob(prepared.body,active),prepared.context,key);
+ const count=await verifyAttachmentPackage(await decodeAttachmentBlob(prepared.body,local),prepared.context,key);
  await active();
  return {count,noteId:prepared.context.noteId};
 }
 /** Single-transfer portable backup. No plaintext note, filename or revision is exported.
  * Requires the same vault key and account on restore. Not a complete vault backup. */
-export async function exportJournalBackup(userId:string,transferId:string,key:CryptoKey,store:AttachmentJournalStore,active:Active):Promise<Blob>{
+export async function exportJournalBackup(userId:string,transferId:string,key:CryptoKey,store:AttachmentJournalStore,active:Active,local:Active=active):Promise<Blob>{
  await active();
  const record=await store.get(path(userId,transferId));
  if(!record)fail();
  if(record.transferId!==transferId)fail();
- await authenticate(record,userId,key,active);
+ await authenticate(record,userId,key,active,local);
  const meta=new TextEncoder().encode(JSON.stringify({version:record.version,id:record.id,userId:record.userId,transferId:record.transferId,iv:record.iv,ct:record.ct}));
  if(meta.length>MAX_METADATA)fail();
  const header=new Uint8Array(HEADER);header.set(MAGIC);new DataView(header.buffer).setUint32(4,meta.length);
  await active();
  return new Blob([header,meta,record.body],{type:"application/octet-stream"});
 }
-export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,store:AttachmentJournalStore,active:Active,expectedNoteId?:string,isActive:()=>boolean=()=>true){
+export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,store:AttachmentJournalStore,active:Active,expectedNoteId?:string,isActive:()=>boolean=()=>true,local:Active=active){
  await active();
  if(!(file instanceof Blob)||file.size<HEADER||file.size>MAX_JOURNAL_BACKUP_BYTES)fail();
  const header=new Uint8Array(await file.slice(0,HEADER).arrayBuffer());
@@ -42,7 +42,7 @@ export async function importJournalBackup(file:Blob,userId:string,key:CryptoKey,
  if(Object.keys(m).sort().join(",")!=="ct,id,iv,transferId,userId,version"||m.userId!==userId||typeof m.transferId!=="string"||m.id!==path(userId,m.transferId)||m.version!==1)fail();
  const body=file.slice(HEADER+size,file.size,"application/octet-stream");
  const record:JournalRecord={...m,body};
- const verified=await authenticate(record,userId,key,active);
+ const verified=await authenticate(record,userId,key,active,local);
  if(expectedNoteId!==undefined&&verified.noteId!==expectedNoteId)fail();
  const verifiedFileCount=verified.count;
  await active();
