@@ -1,4 +1,5 @@
 import type { InkStroke } from "./model";
+import {pressureWidthFactor} from "./pen-calibration";
 
 type Point = [number, number];
 export type InkRange = [number, number];
@@ -36,7 +37,7 @@ function pressureAt(stroke: InkStroke, t: number): number {
 function segments(stroke: InkStroke, aspect: number): Segment[] {
   const count = inkPoints(stroke).length, knots = inkKnots(stroke);
   const p = inkWorldPoints(stroke).map(([x, y], i): Center => ({ x, y: y * aspect, t: knots[i],
-    r: stroke.width * (stroke.pressures && stroke.tool === "pen" ? .25 + .75 * Math.pow(
+    r: stroke.width * (stroke.pressures && stroke.tool === "pen" ? pressureWidthFactor(
       stroke.controlKnots ? pressureAt(stroke, knots[i]) : stroke.pressures[i], stroke.pressureResponse ?? 1) : 1) / 2 }));
   if (count < 2) return [{ a: p[0], b: p[0] }];
   // A stationary mark accumulates disks. Smoothing its pressure as a curve

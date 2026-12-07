@@ -1,4 +1,6 @@
 import {expect,test} from "bun:test";
+import {visibleInkRuns} from "../src/features/notebook/ink-segments";
+import type {InkStroke} from "../src/features/notebook/model";
 import {appendPressureSamples,pressureStats,pressureWidthFactor,MAX_CALIBRATION_SAMPLES} from "../src/features/notebook/pen-calibration";
 test("only finite real pen contact samples contribute to diagnostics",()=>{
  const samples=appendPressureSamples([],[
@@ -26,4 +28,16 @@ test("preview matches the pressure response curve endpoints and direction",()=>{
   expect(pressureWidthFactor(.8,response)).toBeGreaterThan(pressureWidthFactor(.2,response));
  }
  expect(pressureWidthFactor(.5,.5)).toBeGreaterThan(pressureWidthFactor(.5,1.5));
+});
+
+test("calibration curve agrees exactly with saved geometry across pressure and response ranges",()=>{
+ for(const response of [.5,.7,1,1.3,1.5])for(const pressure of [0,.01,.1,.25,.5,.75,.99,1]){
+  const stroke:InkStroke={id:crypto.randomUUID(),tool:"pen",color:"#293648",width:8,points:[[100,100]],pressures:[pressure],pressureResponse:response};
+  for(const aspect of [.75,1,1.4,2]){
+   const center=visibleInkRuns(stroke,aspect)[0][0];
+   expect(center.r*2).toBe(stroke.width*pressureWidthFactor(pressure,response));
+   expect(center.x).toBe(100);
+   expect(center.y).toBe(100*aspect);
+  }
+ }
 });
