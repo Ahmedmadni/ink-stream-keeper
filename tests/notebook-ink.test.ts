@@ -30,11 +30,15 @@ describe("Notebook Studio ink engine", () => {
     expect(dot.d).not.toMatch(/NaN|undefined/);
   });
   test("swept eraser hits crossings, near lines and dots on non-square pages", () => {
-    const pen = { ...stroke(), points: [[100, 100], [300, 100]] as [number, number][] };
+    const pen = { ...stroke(), points: [[100, 100], [300, 100]] as [number, number][], pressures:[.1,.5] };
     expect(hitStroke(pen, [200, 0], [200, 200], 5, 1.414)).toBe(true);
-    expect(hitStroke(pen, [200, 105], [200, 105], 5, 1.414)).toBe(true);
+    // At the midpoint the local ink radius is 1.9, not the larger
+    // endpoint radius of 2.5. The previous max-radius approximation
+    // incorrectly selected this stroke at a distance of 7.07.
+    expect(hitStroke(pen, [200, 104.8], [200, 104.8], 5, 1.414)).toBe(true);
+    expect(hitStroke(pen, [200, 105], [200, 105], 5, 1.414)).toBe(false);
     expect(hitStroke(pen, [200, 150], [250, 150], 5, 1.414)).toBe(false);
-    expect(hitStroke({ ...pen, points: [[50, 50]] }, [40, 40], [60, 60], 5, .707)).toBe(true);
+    expect(hitStroke({ ...pen, points: [[50, 50]], pressures:[.1] }, [40, 40], [60, 60], 5, .707)).toBe(true);
   });
   test("selection move preserves pressures/originals and clamps a group together", () => {
     const a = stroke(), b = { ...stroke(), id: crypto.randomUUID(), points: [[950, 990]] as [number, number][] };
