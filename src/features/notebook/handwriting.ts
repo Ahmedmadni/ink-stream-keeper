@@ -5,7 +5,7 @@ import { createPage, dimensionsMm, type InkStroke, type NotebookPage } from "./m
 export const MAX_RECOGNITION_STROKES = 100;
 export function limitRecognitionPreContext(value:string):string { return Array.from(value).slice(-20).join(""); }
 export function validateRecognitionPreContext(value:string):string {
-  if(Array.from(value).length>20||Array.from(value).some(character=>{const codePoint=character.codePointAt(0)!;return codePoint<32||codePoint===127;}))
+  if(Array.from(value).length>20||Array.from(value).some(character=>{const codePoint=character.codePointAt(0)!;return codePoint<32||(codePoint>=127&&codePoint<=159);}))
     throw new Error("السياق السابق يجب ألا يتجاوز 20 حرفًا أو يحتوي على محارف تحكم.");
   return value;
 }

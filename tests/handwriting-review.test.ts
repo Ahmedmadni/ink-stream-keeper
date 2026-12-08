@@ -26,6 +26,8 @@ describe("handwriting review safeguards",()=>{
    expect(validateRecognitionPreContext("😀".repeat(20))).toBe("😀".repeat(20));
    expect(()=>validateRecognitionPreContext("ع".repeat(21))).toThrow();
    expect(()=>validateRecognitionPreContext("نص\nجديد")).toThrow();
+   for(const code of [0,31,127,128,133,159])expect(()=>validateRecognitionPreContext("نص"+String.fromCodePoint(code))).toThrow();
+   expect(validateRecognitionPreContext("عَرَبِيّ ١٢٣")).toBe("عَرَبِيّ ١٢٣");
  });
  test("detects changed reviewed text without silently replacing it",()=>{
    expect(hasReviewedEdits("ضريبة","ضريبة")).toBe(false);
