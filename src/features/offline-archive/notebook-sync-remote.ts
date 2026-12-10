@@ -1,4 +1,5 @@
 import {supabase} from "@/integrations/supabase/client";
+import {callUntypedRpc} from "../backup/rpc";
 import type {OfflineSyncPort} from "./notebook-sync-execution";
 
 /** One explicitly approved operation per lifecycle signal. The RPC runs
@@ -28,11 +29,11 @@ export function createOfflineSyncPort(signal:AbortSignal,isUnlocked:()=>boolean)
   },
   compareAndSet:async(expected,draft)=>{
    requireActive();
-   const {data,error}=await supabase.rpc("memoflow_offline_note_cas_v1",{
+   const {data,error}=await callUntypedRpc(supabase,"memoflow_offline_note_cas_v1",{
     expected_account:expected.user_id,expected_note:expected.id,
     expected_updated_at:expected.updated_at,expected_title:expected.title,
     expected_content:expected.content,next_title:draft.title,next_content:draft.content
-   }).abortSignal(signal);
+   });
    requireActive();
    if(error)throw error;
    if(data!==true)throw Error("MF_SYNC_CAS_REJECTED");

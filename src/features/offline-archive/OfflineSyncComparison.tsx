@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {supabase} from "@/integrations/supabase/client";
+import {callUntypedRpc} from "../backup/rpc";
 import {OfflineNotebookReader} from "./OfflineNotebookReader";
 import {saveOfflineNotebookEdit,type OfflineEditMetadata} from "./notebook-edit-storage";
 import {planOfflineNotebookSync,type OfflineSyncPreflight} from "./notebook-sync-preflight";
@@ -76,7 +77,7 @@ export function OfflineSyncComparison({edit,disabled,onSaved}:{edit:OfflineNoteb
    if(plan.status==="ready"){
     // Missing or unreachable migration is safe: comparison remains available.
     try{
-     const readiness=await supabase.rpc("memoflow_offline_note_sync_ready_v1").abortSignal(controller.signal);
+     const readiness=await callUntypedRpc(supabase,"memoflow_offline_note_sync_ready_v1");
      if(!current())return;
      syncReady=!readiness.error&&readiness.data===true;
     }catch{if(!current())return;}
