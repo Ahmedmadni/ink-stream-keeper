@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, subItemDetailsPatch, type SubItem } from "../src/lib/subitems";
+import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, subItemDetailsPatch, subItemLocalDate, subItemSchedulePatch, type SubItem } from "../src/lib/subitems";
 
 describe("sub-item outlines", () => {
   test("preserves hierarchy for item types that support it", () => {
@@ -76,4 +76,15 @@ describe("task checklist order", () => {
  test("detail patches preserve hierarchy and completion by editing descriptive fields only", () => {
   expect(subItemDetailsPatch(" وصف ", " ملاحظات ")).toEqual({ description: "وصف", notes: "ملاحظات" });
   expect(subItemDetailsPatch(" ", "")).toEqual({ description: null, notes: null });
+});
+
+ test("schedule edits preserve unchanged timestamps and reject reversed dates", () => {
+  const item = { priority: "med", start_at: "2026-12-10T08:00:23Z", end_at: "2026-12-11T08:00:45Z" };
+  const start = subItemLocalDate(item.start_at);
+  const end = subItemLocalDate(item.end_at);
+  expect(subItemSchedulePatch(item, "high", start, end)).toEqual({ ...item, priority: "high" });
+  expect(subItemSchedulePatch(item, "med", "", "")).toEqual({ priority: "med", start_at: null, end_at: null });
+  expect(() => subItemSchedulePatch(item, "med", end, start)).toThrow();
+  expect(() => subItemSchedulePatch(item, "med", "invalid", end)).toThrow();
+  expect(() => subItemSchedulePatch(item, "invalid", start, end)).toThrow();
 });
