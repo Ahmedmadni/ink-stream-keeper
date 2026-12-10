@@ -145,6 +145,11 @@ export function SubItemsTree({
     const prev = sibs[idx - 1];
     if (!prev || prev.depth + 1 > MAX_SUBITEM_DEPTH) return;
     const shift = prev.depth + 1 - node.depth;
+    const subtree = descendants(node.id);
+    if (subtree.some((d) => d.depth + shift > MAX_SUBITEM_DEPTH)) {
+      toast.error("لا يمكن نقل البند: سيتجاوز أحد البنود الفرعية الحد الأقصى للمستويات.");
+      return;
+    }
     const kids = siblingsOf(prev.id);
     m.move.mutate([
       {
@@ -153,8 +158,7 @@ export function SubItemsTree({
         depth: prev.depth + 1,
         position: (kids.at(-1)?.position ?? -1) + 1,
       },
-      ...descendants(node.id)
-        .filter((d) => d.depth + shift <= MAX_SUBITEM_DEPTH)
+      ...subtree
         .map((d) => ({
           id: d.id,
           parent_item_id: d.parent_item_id,
@@ -206,6 +210,11 @@ export function SubItemsTree({
     const after = sibs.filter((s) => s.position > target.position);
     const ordered = [...before, src, ...after];
     const shift = target.depth - src.depth;
+    const subtree = descendants(id);
+    if (subtree.some((d) => d.depth + shift < 0 || d.depth + shift > MAX_SUBITEM_DEPTH)) {
+      toast.error("لا يمكن نقل البند: سيتجاوز أحد البنود الفرعية الحد المسموح للمستويات.");
+      return;
+    }
     m.move.mutate([
       ...ordered.map((r, i) => ({
         id: r.id,
@@ -213,8 +222,7 @@ export function SubItemsTree({
         depth: r.id === id ? target.depth : r.depth,
         position: i,
       })),
-      ...descendants(id)
-        .filter((d) => d.depth + shift >= 0 && d.depth + shift <= MAX_SUBITEM_DEPTH)
+      ...subtree
         .map((d) => ({
           id: d.id,
           parent_item_id: d.parent_item_id,
