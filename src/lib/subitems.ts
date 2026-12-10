@@ -483,3 +483,8 @@ export async function migrateLegacyTaskItems(taskId: string): Promise<number> {
   ]);
   return rows.length;
 }
+
+/** Limit detail edits to existing descriptive fields; never change completion or hierarchy. */
+export function subItemDetailsPatch(description: string, notes: string): Pick<SubItem, "description" | "notes"> {
+  return { description: description.trim() || null, notes: notes.trim() || null };
+}
