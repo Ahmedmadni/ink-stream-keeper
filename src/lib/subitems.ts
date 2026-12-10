@@ -488,3 +488,29 @@ export async function migrateLegacyTaskItems(taskId: string): Promise<number> {
 export function subItemDetailsPatch(description: string, notes: string): Pick<SubItem, "description" | "notes"> {
   return { description: description.trim() || null, notes: notes.trim() || null };
 }
+
+export type SubItemSchedulePatch = Pick<SubItem, "priority" | "start_at" | "end_at">;
+
+/** Preserve unchanged timestamps, including seconds and timezone offsets. */
+export function subItemLocalDate(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function subItemSchedulePatch(item: SubItemSchedulePatch, priority: string, start: string, end: string): SubItemSchedulePatch {
+  if (!["low", "med", "high"].includes(priority) && priority !== item.priority) throw new Error("priority");
+  const convert = (value: string, original: string | null) => {
+    if (value === subItemLocalDate(original)) return original;
+    if (!value) return null;
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime()) || subItemLocalDate(date.toISOString()) !== value) throw new Error("date");
+    return date.toISOString();
+  };
+  const start_at = convert(start, item.start_at);
+  const end_at = convert(end, item.end_at);
+  if (start_at && end_at && new Date(start_at) > new Date(end_at)) throw new Error("range");
+  return { priority, start_at, end_at };
+}

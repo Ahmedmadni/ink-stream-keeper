@@ -18,6 +18,9 @@ import { cn } from "@/lib/utils";
 import {
   MAX_SUBITEM_DEPTH,
   subItemDetailsPatch,
+  subItemLocalDate,
+  subItemSchedulePatch,
+  type SubItemSchedulePatch,
   buildTree,
   computeSubItemsProgress,
   nodeProgress,
@@ -310,8 +313,8 @@ export function SubItemsTree({
     <section className="space-y-3">
       {detail && !readonly && (
         <ItemDetails key={`${parentType}:${parentId}:${detail.id}`} item={detail} onClose={() => setDetail(null)}
-          onSave={async (description, notes) => {
-            await m.update.mutateAsync({ id: detail.id, patch: subItemDetailsPatch(description, notes) });
+          onSave={async (description, notes, schedule) => {
+            await m.update.mutateAsync({ id: detail.id, patch: { ...subItemDetailsPatch(description, notes), ...schedule } });
           }} />
       )}
       {!compact && (
@@ -632,9 +635,12 @@ const Row = memo(function Row(p: RowProps) {
   );
 });
 
-function ItemDetails({ item, onClose, onSave }: { item: SubItem; onClose: () => void; onSave: (description: string, notes: string) => Promise<void> }) {
+function ItemDetails({ item, onClose, onSave }: { item: SubItem; onClose: () => void; onSave: (description: string, notes: string, schedule: SubItemSchedulePatch) => Promise<void> }) {
   const [description, setDescription] = useState(item.description ?? "");
   const [notes, setNotes] = useState(item.notes ?? "");
+  const [priority, setPriority] = useState(item.priority);
+  const [start, setStart] = useState(subItemLocalDate(item.start_at));
+  const [end, setEnd] = useState(subItemLocalDate(item.end_at));
   const [saving, setSaving] = useState(false);
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
@@ -644,13 +650,19 @@ function ItemDetails({ item, onClose, onSave }: { item: SubItem; onClose: () => 
         <form className="space-y-4" onSubmit={async (event) => {
           event.preventDefault();
           if (saving) return;
+          let schedule: SubItemSchedulePatch;
+          try { schedule = subItemSchedulePatch(item, priority, start, end); }
+          catch { toast.error("تحقق من الأولوية والمواعيد؛ يجب ألا تسبق النهاية البداية."); return; }
           setSaving(true);
-          try { await onSave(description, notes); onClose(); }
+          try { await onSave(description, notes, schedule); onClose(); }
           catch { toast.error("تعذر حفظ التفاصيل. حاول مجددًا."); }
           finally { setSaving(false); }
         }}>
           <label className="block space-y-2 text-sm">الوصف<textarea disabled={saving} value={description} onChange={(e) => setDescription(e.target.value)} className="block min-h-24 w-full rounded-xl border bg-background p-3" /></label>
           <label className="block space-y-2 text-sm">الملاحظات<textarea disabled={saving} value={notes} onChange={(e) => setNotes(e.target.value)} className="block min-h-24 w-full rounded-xl border bg-background p-3" /></label>
+          <label className="block space-y-2 text-sm">الأولوية<select disabled={saving} value={priority} onChange={(e) => setPriority(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2">{!["low", "med", "high"].includes(item.priority) && <option value={item.priority}>الأولوية الحالية</option>}<option value="low">منخفضة</option><option value="med">متوسطة</option><option value="high">عالية</option></select></label>
+          <label className="block space-y-2 text-sm">تاريخ البداية<input type="datetime-local" disabled={saving} value={start} onChange={(e) => setStart(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /></label>
+          <label className="block space-y-2 text-sm">تاريخ النهاية<input type="datetime-local" disabled={saving} value={end} onChange={(e) => setEnd(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /></label>
           <div className="flex gap-2"><button type="submit" disabled={saving} className="min-h-11 flex-1 rounded-xl bg-primary text-primary-foreground disabled:opacity-60">{saving ? "جارٍ الحفظ…" : "حفظ"}</button><button type="button" disabled={saving} onClick={onClose} className="min-h-11 rounded-xl border px-4">إلغاء</button></div>
         </form>
       </DialogContent>
