@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, type SubItem } from "../src/lib/subitems";
+import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, subItemDetailsPatch, type SubItem } from "../src/lib/subitems";
 
 describe("sub-item outlines", () => {
   test("preserves hierarchy for item types that support it", () => {
@@ -71,4 +71,9 @@ describe("task checklist order", () => {
     ]);
     expect(buildTree(rows)[0].children.map((row) => row.id)).toEqual(["child-done", "child-open"]);
   });
+});
+
+ test("detail patches preserve hierarchy and completion by editing descriptive fields only", () => {
+  expect(subItemDetailsPatch(" وصف ", " ملاحظات ")).toEqual({ description: "وصف", notes: "ملاحظات" });
+  expect(subItemDetailsPatch(" ", "")).toEqual({ description: null, notes: null });
 });

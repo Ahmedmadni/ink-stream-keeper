@@ -9,12 +9,15 @@ import {
   Outdent,
   Plus,
   Trash2,
+  FileText,
 } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DictateButton } from "@/components/speech/DictateButton";
 import { cn } from "@/lib/utils";
 import {
   MAX_SUBITEM_DEPTH,
+  subItemDetailsPatch,
   buildTree,
   computeSubItemsProgress,
   nodeProgress,
@@ -62,6 +65,7 @@ export function SubItemsTree({
   const [draft, setDraft] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const dragId = useRef<string | null>(null);
+  const [detail, setDetail] = useState<SubItem | null>(null);
 
   const tree = useMemo(() => buildTree(rows, parentType === "task"), [rows, parentType]);
   const roll = useMemo(() => computeSubItemsProgress(rows), [rows]);
@@ -281,6 +285,7 @@ export function SubItemsTree({
               { onError: () => toast.error("تعذر حفظ الأولوية") },
             )
           }
+          onDetails={() => setDetail(node)}
           onEnter={() => addSibling(node)}
           onDelete={() => m.remove.mutate(node.id)}
           onAddChild={() => addChild(node)}
@@ -303,6 +308,12 @@ export function SubItemsTree({
 
   return (
     <section className="space-y-3">
+      {detail && !readonly && (
+        <ItemDetails key={`${parentType}:${parentId}:${detail.id}`} item={detail} onClose={() => setDetail(null)}
+          onSave={async (description, notes) => {
+            await m.update.mutateAsync({ id: detail.id, patch: subItemDetailsPatch(description, notes) });
+          }} />
+      )}
       {!compact && (
         <div className="flex items-center justify-between gap-3">
           <h3 className="flex items-center gap-2 text-sm font-bold">
@@ -428,6 +439,7 @@ type RowProps = {
   onToggle: (v: boolean) => void;
   onRename: (t: string) => void;
   onPriority: (priority: string) => void;
+  onDetails: () => void;
   onEnter: () => void;
   onDelete: () => void;
   onAddChild: () => void;
@@ -604,6 +616,9 @@ const Row = memo(function Row(p: RowProps) {
               <CornerDownLeft className="size-4" />
             </button>
           )}
+          <button type="button" onClick={p.onDetails} aria-label={`تفاصيل ${p.node.title}`} className="grid size-11 place-items-center rounded-xl text-muted-foreground hover:bg-muted">
+            <FileText className="size-5" />
+          </button>
           <button
             onClick={p.onDelete}
             className="grid size-11 place-items-center rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
@@ -616,3 +631,29 @@ const Row = memo(function Row(p: RowProps) {
     </div>
   );
 });
+
+function ItemDetails({ item, onClose, onSave }: { item: SubItem; onClose: () => void; onSave: (description: string, notes: string) => Promise<void> }) {
+  const [description, setDescription] = useState(item.description ?? "");
+  const [notes, setNotes] = useState(item.notes ?? "");
+  const [saving, setSaving] = useState(false);
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
+      <DialogContent dir="rtl" className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl">
+        <DialogTitle className="pe-8">تفاصيل البند</DialogTitle>
+        <DialogDescription>{item.title}</DialogDescription>
+        <form className="space-y-4" onSubmit={async (event) => {
+          event.preventDefault();
+          if (saving) return;
+          setSaving(true);
+          try { await onSave(description, notes); onClose(); }
+          catch { toast.error("تعذر حفظ التفاصيل. حاول مجددًا."); }
+          finally { setSaving(false); }
+        }}>
+          <label className="block space-y-2 text-sm">الوصف<textarea disabled={saving} value={description} onChange={(e) => setDescription(e.target.value)} className="block min-h-24 w-full rounded-xl border bg-background p-3" /></label>
+          <label className="block space-y-2 text-sm">الملاحظات<textarea disabled={saving} value={notes} onChange={(e) => setNotes(e.target.value)} className="block min-h-24 w-full rounded-xl border bg-background p-3" /></label>
+          <div className="flex gap-2"><button type="submit" disabled={saving} className="min-h-11 flex-1 rounded-xl bg-primary text-primary-foreground disabled:opacity-60">{saving ? "جارٍ الحفظ…" : "حفظ"}</button><button type="button" disabled={saving} onClick={onClose} className="min-h-11 rounded-xl border px-4">إلغاء</button></div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
