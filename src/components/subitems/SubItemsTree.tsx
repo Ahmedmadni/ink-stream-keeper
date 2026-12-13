@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import {
   MAX_SUBITEM_DEPTH,
   subItemDetailsPatch,
+  subItemProgressPatch,
   subItemLocalDate,
   subItemSchedulePatch,
   type SubItemSchedulePatch,
@@ -270,7 +271,7 @@ export function SubItemsTree({
           readonly={readonly}
           collapsed={isCollapsed}
           childCount={node.children.length}
-          progress={node.children.length ? p.pct : null}
+          progress={node.children.length || (parentType !== "task" && p.pct > 0) ? p.pct : null}
           allowConvertToTask={allowConvertToTask}
           onCollapse={() =>
             setCollapsed((s) => {
@@ -312,9 +313,9 @@ export function SubItemsTree({
   return (
     <section className="space-y-3">
       {detail && !readonly && (
-        <ItemDetails key={`${parentType}:${parentId}:${detail.id}`} item={detail} onClose={() => setDetail(null)}
-          onSave={async (description, notes, schedule) => {
-            await m.update.mutateAsync({ id: detail.id, patch: { ...subItemDetailsPatch(description, notes), ...schedule } });
+        <ItemDetails key={`${parentType}:${parentId}:${detail.id}`} item={detail} allowProgress={parentType !== "task" && !rows.some((r) => r.parent_item_id === detail.id)} onClose={() => setDetail(null)}
+          onSave={async (description, notes, schedule, progress) => {
+            await m.update.mutateAsync({ id: detail.id, patch: { ...subItemDetailsPatch(description, notes), ...schedule, ...progress } });
           }} />
       )}
       {!compact && (
@@ -635,13 +636,14 @@ const Row = memo(function Row(p: RowProps) {
   );
 });
 
-function ItemDetails({ item, onClose, onSave }: { item: SubItem; onClose: () => void; onSave: (description: string, notes: string, schedule: SubItemSchedulePatch) => Promise<void> }) {
+function ItemDetails({ item, allowProgress, onClose, onSave }: { item: SubItem; allowProgress: boolean; onClose: () => void; onSave: (description: string, notes: string, schedule: SubItemSchedulePatch, progress: Partial<SubItem>) => Promise<void> }) {
   const [description, setDescription] = useState(item.description ?? "");
   const [notes, setNotes] = useState(item.notes ?? "");
   const [priority, setPriority] = useState(item.priority);
   const [start, setStart] = useState(subItemLocalDate(item.start_at));
   const [end, setEnd] = useState(subItemLocalDate(item.end_at));
   const [saving, setSaving] = useState(false);
+  const [progress, setProgress] = useState(String(item.done ? 100 : item.progress));
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
       <DialogContent dir="rtl" className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl">
@@ -654,7 +656,7 @@ function ItemDetails({ item, onClose, onSave }: { item: SubItem; onClose: () => 
           try { schedule = subItemSchedulePatch(item, priority, start, end); }
           catch { toast.error("تحقق من الأولوية والمواعيد؛ يجب ألا تسبق النهاية البداية."); return; }
           setSaving(true);
-          try { await onSave(description, notes, schedule); onClose(); }
+          try { await onSave(description, notes, schedule, allowProgress && progress !== "" ? subItemProgressPatch(item, Number(progress)) : {}); onClose(); }
           catch { toast.error("تعذر حفظ التفاصيل. حاول مجددًا."); }
           finally { setSaving(false); }
         }}>
@@ -663,6 +665,7 @@ function ItemDetails({ item, onClose, onSave }: { item: SubItem; onClose: () => 
           <label className="block space-y-2 text-sm">الأولوية<select disabled={saving} value={priority} onChange={(e) => setPriority(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2">{!["low", "med", "high"].includes(item.priority) && <option value={item.priority}>الأولوية الحالية</option>}<option value="low">منخفضة</option><option value="med">متوسطة</option><option value="high">عالية</option></select></label>
           <label className="block space-y-2 text-sm">تاريخ البداية<input type="datetime-local" disabled={saving} value={start} onChange={(e) => setStart(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /></label>
           <label className="block space-y-2 text-sm">تاريخ النهاية<input type="datetime-local" disabled={saving} value={end} onChange={(e) => setEnd(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /></label>
+          {allowProgress && <label className="block space-y-2 text-sm">نسبة الإنجاز (%)<input type="number" min={0} max={100} step={1} required disabled={saving} value={progress} onChange={(e) => setProgress(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /></label>}
           <div className="flex gap-2"><button type="submit" disabled={saving} className="min-h-11 flex-1 rounded-xl bg-primary text-primary-foreground disabled:opacity-60">{saving ? "جارٍ الحفظ…" : "حفظ"}</button><button type="button" disabled={saving} onClick={onClose} className="min-h-11 rounded-xl border px-4">إلغاء</button></div>
         </form>
       </DialogContent>
