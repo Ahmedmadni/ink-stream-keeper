@@ -106,3 +106,11 @@ describe("task checklist order", () => {
   expect(() => subItemProgressPatch(item, 101)).toThrow();
   expect(() => subItemProgressPatch(item, 2.5)).toThrow();
 });
+
+ test("weighted leaves preserve counts and default to equal weights", () => {
+  const row = (id: string, parent_item_id: string | null, progress: number, weight: number, parent_type = "note") => ({ id, parent_item_id, progress, done: false, meta: { progress_weight: weight }, parent_type }) as SubItem;
+  const rows = [row("root", null, 0, 99), row("a", "root", 100, 3), row("b", "root", 0, 1)];
+  expect(nodeProgress(rows, "root")).toEqual({ pct: 75, done: 0, total: 2 });
+  expect(nodeProgress(rows.map(r => ({ ...r, parent_type: "task" })), "root").pct).toBe(50);
+  expect(nodeProgress([rows[0], row("a", "root", 100, -1), rows[2]], "root").pct).toBe(50);
+});
