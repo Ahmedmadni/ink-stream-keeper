@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, subItemDetailsPatch, subItemLocalDate, subItemSchedulePatch, type SubItem } from "../src/lib/subitems";
+import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, nodeProgress, subItemDetailsPatch, subItemLocalDate, subItemSchedulePatch, type SubItem } from "../src/lib/subitems";
 
 describe("sub-item outlines", () => {
   test("preserves hierarchy for item types that support it", () => {
@@ -87,4 +87,13 @@ describe("task checklist order", () => {
   expect(() => subItemSchedulePatch(item, "med", end, start)).toThrow();
   expect(() => subItemSchedulePatch(item, "med", "invalid", end)).toThrow();
   expect(() => subItemSchedulePatch(item, "invalid", start, end)).toThrow();
+});
+
+ test("nested progress includes partial leaves without counting parents", () => {
+  const row = (id: string, parent_item_id: string | null, progress: number, done = false) => ({ id, parent_item_id, progress, done }) as SubItem;
+  const rows = [row("root", null, 0), row("branch", "root", 0), row("a", "branch", 50), row("b", "branch", 0, true), row("c", "root", 20)];
+  expect(nodeProgress(rows, "root")).toEqual({ pct: 57, done: 1, total: 3 });
+  expect(nodeProgress(rows, "branch")).toEqual({ pct: 75, done: 1, total: 2 });
+  expect(nodeProgress([row("a", "b", 0), row("b", "a", 0)], "a")).toEqual({ pct: 0, done: 0, total: 0 });
+  expect(nodeProgress([row("a", null, 150)], "a").pct).toBe(100);
 });

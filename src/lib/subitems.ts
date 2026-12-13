@@ -306,23 +306,26 @@ export function computeSubItemsProgress(rows: SubItem[]): {
 }
 
 /** Progress of a single node including its descendants. */
-export function nodeProgress(
-  rows: SubItem[],
-  id: string,
-): { pct: number; done: number; total: number } {
-  const children = rows.filter((r) => r.parent_item_id === id);
-  if (!children.length) {
-    const self = rows.find((r) => r.id === id);
-    return { pct: self?.done ? 100 : (self?.progress ?? 0), done: self?.done ? 1 : 0, total: 1 };
+/** Aggregate leaf progress without rounding intermediate branches. */
+export function nodeProgress(rows: SubItem[], id: string): { pct: number; done: number; total: number } {
+  const visited = new Set<string>();
+  function walk(nodeId: string): { sum: number; done: number; total: number } {
+    if (visited.has(nodeId)) return { sum: 0, done: 0, total: 0 };
+    visited.add(nodeId);
+    const self = rows.find((r) => r.id === nodeId);
+    if (!self) return { sum: 0, done: 0, total: 0 };
+    const children = rows.filter((r) => r.parent_item_id === nodeId);
+    if (!children.length) {
+      const progress = Number.isFinite(self.progress) ? Math.max(0, Math.min(100, self.progress)) : 0;
+      return { sum: self.done ? 100 : progress, done: self.done ? 1 : 0, total: 1 };
+    }
+    return children.reduce((acc, child) => {
+      const p = walk(child.id);
+      return { sum: acc.sum + p.sum, done: acc.done + p.done, total: acc.total + p.total };
+    }, { sum: 0, done: 0, total: 0 });
   }
-  let done = 0,
-    total = 0;
-  for (const c of children) {
-    const p = nodeProgress(rows, c.id);
-    done += p.done;
-    total += p.total;
-  }
-  return { pct: total ? Math.round((done / total) * 100) : 0, done, total };
+  const { sum, done, total } = walk(id);
+  return { pct: total ? Math.round(sum / total) : 0, done, total };
 }
 
 /** Build the visible tree order (depth-first) from a flat list. */
