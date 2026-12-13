@@ -517,3 +517,10 @@ export function subItemSchedulePatch(item: SubItemSchedulePatch, priority: strin
   if (start_at && end_at && new Date(start_at) > new Date(end_at)) throw new Error("range");
   return { priority, start_at, end_at };
 }
+
+/** Explicit leaf progress edits preserve completion timestamps on unchanged values. */
+export function subItemProgressPatch(item: Pick<SubItem, "progress" | "done" | "done_at">, value: number, now = new Date().toISOString()): Partial<SubItem> {
+  if (!Number.isInteger(value) || value < 0 || value > 100) throw new Error("progress");
+  if (value === (item.done ? 100 : item.progress)) return {};
+  return { progress: value, done: value === 100, status: value === 100 ? "done" : value === 0 ? "todo" : "in_progress", done_at: value === 100 ? now : null };
+}

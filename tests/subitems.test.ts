@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, nodeProgress, subItemDetailsPatch, subItemLocalDate, subItemSchedulePatch, type SubItem } from "../src/lib/subitems";
+import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, nodeProgress, subItemProgressPatch, subItemDetailsPatch, subItemLocalDate, subItemSchedulePatch, type SubItem } from "../src/lib/subitems";
 
 describe("sub-item outlines", () => {
   test("preserves hierarchy for item types that support it", () => {
@@ -96,4 +96,13 @@ describe("task checklist order", () => {
   expect(nodeProgress(rows, "branch")).toEqual({ pct: 75, done: 1, total: 2 });
   expect(nodeProgress([row("a", "b", 0), row("b", "a", 0)], "a")).toEqual({ pct: 0, done: 0, total: 0 });
   expect(nodeProgress([row("a", null, 150)], "a").pct).toBe(100);
+});
+
+ test("explicit progress synchronizes completion and preserves unchanged values", () => {
+  const item = { progress: 0, done: false, done_at: null };
+  expect(subItemProgressPatch(item, 40)).toEqual({ progress: 40, done: false, status: "in_progress", done_at: null });
+  expect(subItemProgressPatch(item, 100, "now")).toEqual({ progress: 100, done: true, status: "done", done_at: "now" });
+  expect(subItemProgressPatch({ progress: 100, done: true, done_at: "old" }, 100)).toEqual({});
+  expect(() => subItemProgressPatch(item, 101)).toThrow();
+  expect(() => subItemProgressPatch(item, 2.5)).toThrow();
 });
