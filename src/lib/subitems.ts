@@ -307,25 +307,32 @@ export function computeSubItemsProgress(rows: SubItem[]): {
 
 /** Progress of a single node including its descendants. */
 /** Aggregate leaf progress without rounding intermediate branches. */
+/** Relative leaf weights default to one; task checklists retain equal weights. */
+export function subItemWeight(item: Pick<SubItem, "meta" | "parent_type">): number {
+  const value = item.meta?.progress_weight;
+  return item.parent_type !== "task" && typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 100 ? value : 1;
+}
+
 export function nodeProgress(rows: SubItem[], id: string): { pct: number; done: number; total: number } {
   const visited = new Set<string>();
-  function walk(nodeId: string): { sum: number; done: number; total: number } {
-    if (visited.has(nodeId)) return { sum: 0, done: 0, total: 0 };
+  function walk(nodeId: string): { sum: number; done: number; total: number; weight: number } {
+    if (visited.has(nodeId)) return { sum: 0, done: 0, total: 0, weight: 0 };
     visited.add(nodeId);
     const self = rows.find((r) => r.id === nodeId);
-    if (!self) return { sum: 0, done: 0, total: 0 };
+    if (!self) return { sum: 0, done: 0, total: 0, weight: 0 };
     const children = rows.filter((r) => r.parent_item_id === nodeId);
     if (!children.length) {
       const progress = Number.isFinite(self.progress) ? Math.max(0, Math.min(100, self.progress)) : 0;
-      return { sum: self.done ? 100 : progress, done: self.done ? 1 : 0, total: 1 };
+      const weight = subItemWeight(self);
+      return { sum: (self.done ? 100 : progress) * weight, done: self.done ? 1 : 0, total: 1, weight };
     }
     return children.reduce((acc, child) => {
       const p = walk(child.id);
-      return { sum: acc.sum + p.sum, done: acc.done + p.done, total: acc.total + p.total };
-    }, { sum: 0, done: 0, total: 0 });
+      return { sum: acc.sum + p.sum, done: acc.done + p.done, total: acc.total + p.total, weight: acc.weight + p.weight };
+    }, { sum: 0, done: 0, total: 0, weight: 0 });
   }
-  const { sum, done, total } = walk(id);
-  return { pct: total ? Math.round(sum / total) : 0, done, total };
+  const { sum, done, total, weight } = walk(id);
+  return { pct: weight ? Math.round(sum / weight) : 0, done, total };
 }
 
 /** Build the visible tree order (depth-first) from a flat list. */
