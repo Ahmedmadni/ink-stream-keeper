@@ -19,6 +19,8 @@ import {
   MAX_SUBITEM_DEPTH,
   subItemDetailsPatch,
   subItemProgressPatch,
+  subItemWeight,
+  subItemWeightPatch,
   subItemLocalDate,
   subItemSchedulePatch,
   type SubItemSchedulePatch,
@@ -644,6 +646,7 @@ function ItemDetails({ item, allowProgress, onClose, onSave }: { item: SubItem; 
   const [end, setEnd] = useState(subItemLocalDate(item.end_at));
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState(String(item.done ? 100 : item.progress));
+  const [weight, setWeight] = useState(String(subItemWeight(item)));
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
       <DialogContent dir="rtl" className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl">
@@ -656,7 +659,7 @@ function ItemDetails({ item, allowProgress, onClose, onSave }: { item: SubItem; 
           try { schedule = subItemSchedulePatch(item, priority, start, end); }
           catch { toast.error("تحقق من الأولوية والمواعيد؛ يجب ألا تسبق النهاية البداية."); return; }
           setSaving(true);
-          try { await onSave(description, notes, schedule, allowProgress && progress !== "" ? subItemProgressPatch(item, Number(progress)) : {}); onClose(); }
+          try { await onSave(description, notes, schedule, allowProgress ? { ...subItemProgressPatch(item, Number(progress)), ...subItemWeightPatch(item, Number(weight)) } : {}); onClose(); }
           catch { toast.error("تعذر حفظ التفاصيل. حاول مجددًا."); }
           finally { setSaving(false); }
         }}>
@@ -666,6 +669,7 @@ function ItemDetails({ item, allowProgress, onClose, onSave }: { item: SubItem; 
           <label className="block space-y-2 text-sm">تاريخ البداية<input type="datetime-local" disabled={saving} value={start} onChange={(e) => setStart(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /></label>
           <label className="block space-y-2 text-sm">تاريخ النهاية<input type="datetime-local" disabled={saving} value={end} onChange={(e) => setEnd(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /></label>
           {allowProgress && <label className="block space-y-2 text-sm">نسبة الإنجاز (%)<input type="number" min={0} max={100} step={1} required disabled={saving} value={progress} onChange={(e) => setProgress(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /></label>}
+          {allowProgress && <label className="block space-y-2 text-sm">الوزن النسبي (1–100)<input type="number" min={1} max={100} step={1} required disabled={saving} value={weight} onChange={(e) => setWeight(e.target.value)} className="block min-h-11 w-full rounded-xl border bg-background p-2" /><span className="block text-xs text-muted-foreground">يحدد مساهمة البند في إنجاز البند الرئيسي؛ الوزن الافتراضي 1.</span></label>}
           <div className="flex gap-2"><button type="submit" disabled={saving} className="min-h-11 flex-1 rounded-xl bg-primary text-primary-foreground disabled:opacity-60">{saving ? "جارٍ الحفظ…" : "حفظ"}</button><button type="button" disabled={saving} onClick={onClose} className="min-h-11 rounded-xl border px-4">إلغاء</button></div>
         </form>
       </DialogContent>
