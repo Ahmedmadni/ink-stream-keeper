@@ -881,11 +881,14 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           </div>
         </div>
         {immersive&&<div className="mt-1 flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label="أدوات الكتابة في ملء الشاشة">
-          <ToolButton label="كتابة النص بملء الشاشة" active={group==="text"} onClick={()=>{finish();setGroup("text");}}><PenLine className="size-4"/></ToolButton>
-          {([["pen","قلم ملء الشاشة",PenLine],["highlighter","مظلل ملء الشاشة",Highlighter],["eraser","ممحاة ملء الشاشة",Eraser]] as const).map(([mode,label,Icon])=><ToolButton key={mode} label={label} active={group==="draw"&&inkMode===mode} aria-pressed={group==="draw"&&inkMode===mode} onClick={()=>{finish();setGroup("draw");setInkMode(mode);}}><Icon className="size-4"/></ToolButton>)}
+          <ToolButton label="كتابة النص بملء الشاشة" active={group==="text"} aria-pressed={group==="text"} onClick={()=>{finish();cancelTransform();setGroup("text");setFocusMode(true);}}><PenLine className="size-4"/></ToolButton>
+          {([["pen","قلم ملء الشاشة",PenLine],["highlighter","مظلل ملء الشاشة",Highlighter],["eraser","ممحاة ملء الشاشة",Eraser],["select","تحديد وتحريك ملء الشاشة",MousePointer2]] as const).map(([mode,label,Icon])=><ToolButton key={mode} label={label} active={group==="draw"&&inkMode===mode} aria-pressed={group==="draw"&&inkMode===mode} onClick={()=>{finish();cancelTransform();setGroup("draw");setInkMode(mode);setFocusMode(true);}}><Icon className="size-4"/></ToolButton>)}
+          <ToolButton label="أشكال ملء الشاشة" active={group==="shapes"} onClick={()=>{finish();cancelTransform();setGroup("shapes");setFocusMode(false);}}><Shapes className="size-4"/></ToolButton>
+          <ToolButton label="خصائص القلم ملء الشاشة" active={group==="draw"&&!focusMode} onClick={()=>{finish();cancelTransform();setGroup("draw");setPenSettingsOpen(true);setFocusMode(group==="draw"&&!focusMode);}}><Brush className="size-4"/></ToolButton>
           <ToolButton label="تراجع ملء الشاشة" disabled={!history.current.canUndo(page.id)} onClick={()=>historyStep(false)}><Undo2 className="size-4"/></ToolButton>
           <ToolButton label="إعادة ملء الشاشة" disabled={!history.current.canRedo(page.id)} onClick={()=>historyStep(true)}><Redo2 className="size-4"/></ToolButton>
         </div>}
+        {immersive && group === "text" && activeTextEditor && <div className="mt-1 min-w-0 overflow-x-auto"><CompactToolbar editor={activeTextEditor} onAddAttachment={onAddAttachment} workspace /></div>}
       </header>
 
       <div data-notebook-dock={docked?"side":"top"} className={docked?"grid min-w-0 grid-cols-[260px_minmax(0,1fr)] items-start gap-3":"min-w-0 space-y-3"}>
@@ -1162,7 +1165,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         </div>
       )}
 
-      {!focusMode && group === "text" && activeTextEditor && (
+      {!immersive && !focusMode && group === "text" && activeTextEditor && (
         <CompactToolbar editor={activeTextEditor} onAddAttachment={onAddAttachment} workspace />
       )}
       <div className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-0.5 text-xs">
