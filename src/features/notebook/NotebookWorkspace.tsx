@@ -842,7 +842,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         }
         if (inCanvas && !gesture.current && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat) {
           const tool=({KeyP:"pen",KeyE:"eraser",KeyV:"select",KeyH:"highlighter"} as const)[event.code as "KeyP"|"KeyE"|"KeyV"|"KeyH"];
-          if(tool){event.preventDefault();setGroup("draw");setInkMode(immersive&&tool==="select"?"pen":tool);return;}
+          if(tool){event.preventDefault();setGroup("draw");setInkMode(tool);return;}
         }
         if (!isDrawing || !(event.ctrlKey || event.metaKey) ||
           (event.target as Element).closest("input,textarea,[contenteditable=true]")) return;
@@ -887,6 +887,11 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           <ToolButton label="خصائص القلم ملء الشاشة" active={group==="draw"&&!focusMode} onClick={()=>{finish();cancelTransform();setGroup("draw");setPenSettingsOpen(true);setFocusMode(group==="draw"&&!focusMode);}}><Brush className="size-4"/></ToolButton>
           <ToolButton label="تراجع ملء الشاشة" disabled={!history.current.canUndo(page.id)} onClick={()=>historyStep(false)}><Undo2 className="size-4"/></ToolButton>
           <ToolButton label="إعادة ملء الشاشة" disabled={!history.current.canRedo(page.id)} onClick={()=>historyStep(true)}><Redo2 className="size-4"/></ToolButton>
+        </div>}
+        {immersive && focusMode && group === "draw" && (inkMode === "pen" || inkMode === "highlighter") && <div className="mt-1 flex min-w-0 items-center gap-2 overflow-x-auto" role="group" aria-label="خصائص الحبر في ملء الشاشة">
+          <input type="color" aria-label="لون الحبر في ملء الشاشة" value={inkMode==="highlighter"?markerColor:penColor} onChange={e=>{finish();if(inkMode==="highlighter")setMarkerColor(e.target.value);else setPenColor(e.target.value);}} className="size-11 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"/>
+          <label className="flex shrink-0 items-center gap-2 text-xs">السمك<input type="range" aria-label="سمك الحبر في ملء الشاشة" min={inkMode==="highlighter"?4:1} max={inkMode==="highlighter"?40:10} value={inkMode==="highlighter"?markerWidth:penWidth} onChange={e=>{finish();if(inkMode==="highlighter")setMarkerWidth(Number(e.target.value));else setPenWidth(Number(e.target.value));}} className="w-24 accent-primary"/><output className="w-6 tabular-nums">{inkMode==="highlighter"?markerWidth:penWidth}</output></label>
+          <ToolButton label="تنعيم الحبر في ملء الشاشة" active={smooth} aria-pressed={smooth} onClick={()=>{finish();setSmooth(v=>!v);}}><Waypoints className="size-4"/></ToolButton>
         </div>}
         {immersive && group === "text" && activeTextEditor && <div className="mt-1 min-w-0 overflow-x-auto"><CompactToolbar editor={activeTextEditor} onAddAttachment={onAddAttachment} workspace /></div>}
       </header>
