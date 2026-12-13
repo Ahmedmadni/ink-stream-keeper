@@ -531,3 +531,9 @@ export function subItemProgressPatch(item: Pick<SubItem, "progress" | "done" | "
   if (value === (item.done ? 100 : item.progress)) return {};
   return { progress: value, done: value === 100, status: value === 100 ? "done" : value === 0 ? "todo" : "in_progress", done_at: value === 100 ? now : null };
 }
+
+/** Preserve unrelated metadata when editing a relative leaf weight. */
+export function subItemWeightPatch(item: Pick<SubItem, "meta" | "parent_type">, value: number): Partial<SubItem> {
+  if (item.parent_type === "task" || !Number.isInteger(value) || value < 1 || value > 100) throw new Error("Invalid relative weight");
+  return value === subItemWeight(item) ? {} : { meta: { ...item.meta, progress_weight: value } };
+}

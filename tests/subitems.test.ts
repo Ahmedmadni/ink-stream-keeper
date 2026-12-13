@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, nodeProgress, subItemProgressPatch, subItemDetailsPatch, subItemLocalDate, subItemSchedulePatch, type SubItem } from "../src/lib/subitems";
+import { MAX_SUBITEM_DEPTH, parseOutline, buildTree, nodeProgress, subItemProgressPatch, subItemDetailsPatch, subItemLocalDate, subItemSchedulePatch, type SubItem , subItemWeightPatch} from "../src/lib/subitems";
 
 describe("sub-item outlines", () => {
   test("preserves hierarchy for item types that support it", () => {
@@ -113,4 +113,13 @@ describe("task checklist order", () => {
   expect(nodeProgress(rows, "root")).toEqual({ pct: 75, done: 0, total: 2 });
   expect(nodeProgress(rows.map(r => ({ ...r, parent_type: "task" })), "root").pct).toBe(50);
   expect(nodeProgress([rows[0], row("a", "root", 100, -1), rows[2]], "root").pct).toBe(50);
+});
+
+ test("weight editing preserves metadata and rejects invalid values", () => {
+  const item = { parent_type: "note", meta: { custom: true } };
+  expect(subItemWeightPatch(item, 1)).toEqual({});
+  expect(subItemWeightPatch(item, 3)).toEqual({ meta: { custom: true, progress_weight: 3 } });
+  expect(() => subItemWeightPatch(item, 0)).toThrow();
+  expect(() => subItemWeightPatch(item, 101)).toThrow();
+  expect(() => subItemWeightPatch({ ...item, parent_type: "task" }, 3)).toThrow();
 });
