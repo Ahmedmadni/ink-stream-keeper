@@ -140,8 +140,8 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
     ["text", "تنسيق النص"], ["paragraph", "الفقرات"], ["insert", "إدراج"],
   ] as const;
   return (
-    <div className={"rounded-2xl border border-border bg-card/95 p-2 shadow-sm " + (workspace ? "flex min-w-0 flex-wrap items-center gap-1 sm:flex-nowrap sm:gap-2" : "")}>
-      <div className="flex shrink-0 gap-1" role="tablist" aria-label="مجموعات أدوات الكتابة">
+    <div className={"rounded-2xl border border-border bg-card/95 p-2 shadow-sm " + (workspace ? "flex w-full min-w-0 flex-wrap items-center gap-1 sm:flex-nowrap sm:gap-2" : "min-w-0")}>
+      <div className="flex min-w-0 max-w-full shrink-0 gap-1 overflow-x-auto" role="tablist" aria-label="مجموعات أدوات الكتابة">
         {actions.map(([key, label]) => (
           <ToolButton key={key} role="tab" aria-selected={group === key} label={label} active={group === key}
             onClick={() => setGroup(key)}
@@ -150,7 +150,7 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
           </ToolButton>
         ))}
       </div>
-      <div className={(workspace ? "min-w-0 basis-full overflow-x-auto whitespace-nowrap sm:basis-auto sm:flex-1" : "mt-2 flex-wrap") + " flex items-center gap-1"} role="tabpanel" aria-label="أدوات الكتابة">
+      <div className={(workspace ? "min-w-0 basis-full overflow-x-auto whitespace-nowrap sm:basis-auto sm:flex-1" : "mt-2 min-w-0 flex-wrap overflow-x-auto") + " flex items-center gap-1"} role="tabpanel" aria-label="أدوات الكتابة">
         {group === "text" && (
           <>
             <label className={workspace ? "relative grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-background focus-within:ring-2 focus-within:ring-primary" : ""}>
@@ -338,7 +338,7 @@ function TableTools({ editor }: { editor: Editor }) {
   });
   const sizes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   return (
-    <div className="flex shrink-0 items-center gap-1" role="group" aria-label="أدوات الجدول">
+    <div className="flex min-w-0 shrink-0 items-center gap-1" role="group" aria-label="أدوات الجدول">
       {state.inTable ? (
         <>
           <ToolButton label="إضافة صف بعد الحالي" disabled={!state.addRow} onClick={() => editor.chain().focus().addRowAfter().run()}><Rows3 className="size-4" /><Plus className="size-3" /></ToolButton>
