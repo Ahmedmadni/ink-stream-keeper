@@ -328,6 +328,12 @@ function TableTools({ editor }: { editor: Editor }) {
       inTable: e.isActive("table"),
       merge: e.can().mergeCells(),
       split: e.can().splitCell(),
+      addRow: e.can().addRowAfter(),
+      addColumn: e.can().addColumnAfter(),
+      deleteRow: e.can().deleteRow(),
+      deleteColumn: e.can().deleteColumn(),
+      toggleHeader: e.can().toggleHeaderRow(),
+      deleteTable: e.can().deleteTable(),
     }),
   });
   const sizes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -335,14 +341,14 @@ function TableTools({ editor }: { editor: Editor }) {
     <div className="flex shrink-0 items-center gap-1" role="group" aria-label="أدوات الجدول">
       {state.inTable ? (
         <>
-          <ToolButton label="إضافة صف بعد الحالي" onClick={() => editor.chain().focus().addRowAfter().run()}><Rows3 className="size-4" /><Plus className="size-3" /></ToolButton>
-          <ToolButton label="إضافة عمود بعد الحالي" onClick={() => editor.chain().focus().addColumnAfter().run()}><Columns3 className="size-4" /><Plus className="size-3" /></ToolButton>
-          <ToolButton label="حذف الصف" disabled={!editor.can().deleteRow()} onClick={() => { if (window.confirm("حذف صف؟")) editor.chain().focus().deleteRow().run(); }}><Rows3 className="size-4" /><Minus className="size-3" /></ToolButton>
-          <ToolButton label="حذف العمود" disabled={!editor.can().deleteColumn()} onClick={() => { if (window.confirm("حذف عمود؟")) editor.chain().focus().deleteColumn().run(); }}><Columns3 className="size-4" /><Minus className="size-3" /></ToolButton>
+          <ToolButton label="إضافة صف بعد الحالي" disabled={!state.addRow} onClick={() => editor.chain().focus().addRowAfter().run()}><Rows3 className="size-4" /><Plus className="size-3" /></ToolButton>
+          <ToolButton label="إضافة عمود بعد الحالي" disabled={!state.addColumn} onClick={() => editor.chain().focus().addColumnAfter().run()}><Columns3 className="size-4" /><Plus className="size-3" /></ToolButton>
+          <ToolButton label="حذف الصف" disabled={!state.deleteRow} onClick={() => { if (window.confirm("حذف صف؟")) editor.chain().focus().deleteRow().run(); }}><Rows3 className="size-4" /><Minus className="size-3" /></ToolButton>
+          <ToolButton label="حذف العمود" disabled={!state.deleteColumn} onClick={() => { if (window.confirm("حذف عمود؟")) editor.chain().focus().deleteColumn().run(); }}><Columns3 className="size-4" /><Minus className="size-3" /></ToolButton>
           <ToolButton label="دمج الخلايا المحددة" disabled={!state.merge} onClick={() => editor.chain().focus().mergeCells().run()}><Merge className="size-4" /></ToolButton>
           <ToolButton label="تقسيم الخلية" disabled={!state.split} onClick={() => editor.chain().focus().splitCell().run()}><Split className="size-4" /></ToolButton>
-          <ToolButton label="تبديل صف العناوين" onClick={() => editor.chain().focus().toggleHeaderRow().run()}><TableIcon className="size-4" /></ToolButton>
-          <ToolButton label="حذف الجدول" onClick={() => { if (window.confirm("حذف الجدول بالكامل؟")) editor.chain().focus().deleteTable().run(); }}><Trash2 className="size-4" /></ToolButton>
+          <ToolButton label="تبديل صف العناوين" disabled={!state.toggleHeader} onClick={() => editor.chain().focus().toggleHeaderRow().run()}><TableIcon className="size-4" /></ToolButton>
+          <ToolButton label="حذف الجدول" disabled={!state.deleteTable} onClick={() => { if (window.confirm("حذف الجدول بالكامل؟")) editor.chain().focus().deleteTable().run(); }}><Trash2 className="size-4" /></ToolButton>
         </>
       ) : (
         <>
