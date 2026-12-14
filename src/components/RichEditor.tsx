@@ -135,6 +135,7 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
   const [group, setGroup] = useState<"text" | "paragraph" | "insert">("text");
   const color = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const actions = [
     ["text", "تنسيق النص"], ["paragraph", "الفقرات"], ["insert", "إدراج"],
   ] as const;
@@ -193,6 +194,7 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
               if (!url.trim()) { editor.chain().focus().extendMarkRange("link").unsetLink().run(); return; }
               editor.chain().focus().extendMarkRange("link").setLink({ href: url.trim() }).run();
             }}><LinkIcon className="size-4" /></Btn>
+            <Btn label="إدراج صورة داخل الصفحة" onClick={() => imageInput.current?.click()}><ImgIcon className="size-4" /></Btn>
             <Btn label="اقتباس" onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="size-4" /></Btn>
             <Btn label="فاصل" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="size-4" /></Btn>
             <DictateButton size="sm" live label="إملاء صوتي داخل الصفحة"
@@ -207,6 +209,19 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
       </div>
       <input type="color" ref={color} className="sr-only" aria-label="لون الخط"
         onChange={(event) => editor.chain().focus().setColor(event.target.value).run()} />
+      <input type="file" ref={imageInput} accept="image/*" hidden onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file || !file.type.startsWith("image/")) return;
+        const document = editor.state.doc;
+        const selection = editor.state.selection;
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== document || !editor.state.selection.eq(selection)) return;
+          if (typeof reader.result === "string") editor.chain().focus().setImage({ src: reader.result, alt: file.name }).run();
+        };
+        reader.readAsDataURL(file);
+      }} />
       <input type="file" ref={upload} hidden onChange={(event) => {
         const f = event.target.files?.[0];
         if (f) onAddAttachment?.(f);
