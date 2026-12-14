@@ -192,6 +192,13 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
               <ToolButton className="w-auto min-w-11 px-2" label="حذف عمود" disabled={!editor.can().deleteColumn()} onClick={() => { if (!window.confirm("حذف عمود؟")) return; editor.chain().focus().deleteColumn().run(); }}><span className="text-xs">− عمود</span></ToolButton>
               <ToolButton className="w-auto min-w-11 px-2" label="حذف الجدول" disabled={!editor.can().deleteTable()} onClick={() => { if (!window.confirm("حذف الجدول؟")) return; editor.chain().focus().deleteTable().run(); }}><span className="text-xs">حذف الجدول</span></ToolButton>
             </>}
+            <Btn label="إدراج أو تعديل رابط" active={editor.isActive("link")} onClick={() => {
+              const previous = editor.getAttributes("link").href as string | undefined;
+              const url = window.prompt("رابط:", previous ?? "https://");
+              if (url === null) return;
+              if (!url.trim()) { editor.chain().focus().extendMarkRange("link").unsetLink().run(); return; }
+              editor.chain().focus().extendMarkRange("link").setLink({ href: url.trim() }).run();
+            }}><LinkIcon className="size-4" /></Btn>
             <Btn label="اقتباس" onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="size-4" /></Btn>
             <Btn label="فاصل" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="size-4" /></Btn>
             <DictateButton size="sm" live label="إملاء صوتي داخل الصفحة"
