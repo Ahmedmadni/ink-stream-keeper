@@ -883,7 +883,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         {immersive&&<div className="mt-1 flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label="أدوات الكتابة في ملء الشاشة">
           <ToolButton label="كتابة النص بملء الشاشة" active={group==="text"} aria-pressed={group==="text"} onClick={()=>{finish();cancelTransform();setGroup("text");setFocusMode(true);}}><PenLine className="size-4"/></ToolButton>
           {([["pen","قلم ملء الشاشة",PenLine],["highlighter","مظلل ملء الشاشة",Highlighter],["eraser","ممحاة ملء الشاشة",Eraser],["select","تحديد وتحريك ملء الشاشة",MousePointer2]] as const).map(([mode,label,Icon])=><ToolButton key={mode} label={label} active={group==="draw"&&inkMode===mode} aria-pressed={group==="draw"&&inkMode===mode} onClick={()=>{finish();cancelTransform();setGroup("draw");setInkMode(mode);setFocusMode(true);}}><Icon className="size-4"/></ToolButton>)}
-          <ToolButton label="أشكال ملء الشاشة" active={group==="shapes"} onClick={()=>{finish();cancelTransform();setGroup("shapes");setFocusMode(false);}}><Shapes className="size-4"/></ToolButton>
+          <ToolButton label="أشكال ملء الشاشة" active={group==="shapes"} onClick={()=>{finish();cancelTransform();setGroup("shapes");setFocusMode(true);}}><Shapes className="size-4"/></ToolButton>
           <ToolButton label="خصائص القلم ملء الشاشة" active={group==="draw"&&!focusMode} onClick={()=>{finish();cancelTransform();setGroup("draw");setPenSettingsOpen(true);setFocusMode(group==="draw"&&!focusMode);}}><Brush className="size-4"/></ToolButton>
           <ToolButton label="تراجع ملء الشاشة" disabled={!history.current.canUndo(page.id)} onClick={()=>historyStep(false)}><Undo2 className="size-4"/></ToolButton>
           <ToolButton label="إعادة ملء الشاشة" disabled={!history.current.canRedo(page.id)} onClick={()=>historyStep(true)}><Redo2 className="size-4"/></ToolButton>
@@ -893,6 +893,12 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           <label className="flex shrink-0 items-center gap-2 text-xs">السمك<input type="range" aria-label="سمك الحبر في ملء الشاشة" min={inkMode==="highlighter"?4:1} max={inkMode==="highlighter"?40:10} value={inkMode==="highlighter"?markerWidth:penWidth} onChange={e=>{finish();if(inkMode==="highlighter")setMarkerWidth(Number(e.target.value));else setPenWidth(Number(e.target.value));}} className="w-24 accent-primary"/><output className="w-6 tabular-nums">{inkMode==="highlighter"?markerWidth:penWidth}</output></label>
           {preferenceScope && <QuickFavoritePens key={preferenceScope} scope={preferenceScope} portalContainer={workspaceRef.current} onUse={pen=>{cancelTransform();useFavoritePen(pen);}} />}
           <ToolButton label="تنعيم الحبر في ملء الشاشة" active={smooth} aria-pressed={smooth} onClick={()=>{finish();setSmooth(v=>!v);}}><Waypoints className="size-4"/></ToolButton>
+        </div>}
+        {immersive && group === "shapes" && <div className="mt-1 flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label="أدوات الأشكال في ملء الشاشة">
+          {([["line", "خط", Minus], ["arrow", "سهم", ArrowUpRight], ["rectangle", "مستطيل", Square], ["ellipse", "دائرة وبيضاوي", Circle]] as const).map(([key, label, Icon]) =>
+            <ToolButton key={key} label={label} active={shapeTool === key} aria-pressed={shapeTool === key} onClick={() => { finish(); setShapeTool(key); }}><Icon className="size-4"/></ToolButton>)}
+          <input type="color" aria-label="لون الشكل في ملء الشاشة" value={penColor} onChange={e=>{finish();setPenColor(e.target.value);}} className="size-11 shrink-0 cursor-pointer rounded-lg border border-border bg-background p-1"/>
+          <label className="flex shrink-0 items-center gap-2 text-xs">السمك<input type="range" aria-label="سمك الشكل في ملء الشاشة" min={1} max={10} value={penWidth} onChange={e=>{finish();setPenWidth(Number(e.target.value));}} className="w-24 accent-primary"/><output className="w-6 tabular-nums">{penWidth}</output></label>
         </div>}
         {immersive && group === "text" && activeTextEditor && <div className="mt-1 min-w-0 overflow-x-auto"><CompactToolbar editor={activeTextEditor} onAddAttachment={onAddAttachment} workspace /></div>}
       </header>
@@ -1035,7 +1041,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         </div>
       )}
       <div className="min-w-0 space-y-3" data-notebook-page-column>
-      {!focusMode && group === "shapes" && <div className="max-h-64 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3">
+      {!immersive && !focusMode && group === "shapes" && <div className="max-h-64 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="أشكال الرسم الهندسي">
           {([["line", "خط", Minus], ["arrow", "سهم", ArrowUpRight], ["rectangle", "مستطيل", Square], ["ellipse", "دائرة وبيضاوي", Circle]] as const).map(([key, label, Icon]) =>
             <button type="button" key={key} className={controlCls(shapeTool === key)} aria-pressed={shapeTool === key}
