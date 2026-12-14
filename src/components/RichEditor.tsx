@@ -237,10 +237,13 @@ function Toolbar({ editor, onAddAttachment }: { editor: Editor; onAddAttachment?
   const colorInput = useRef<HTMLInputElement>(null);
 
   const addImage = (file: File) => {
+    if (!file.type.startsWith("image/")) return;
+    const document = editor.state.doc;
+    const selection = editor.state.selection;
     const reader = new FileReader();
     reader.onload = () => {
-      const src = reader.result as string;
-      editor.chain().focus().setImage({ src, alt: file.name }).run();
+      if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== document || !editor.state.selection.eq(selection)) return;
+      if (typeof reader.result === "string") editor.chain().focus().setImage({ src: reader.result, alt: file.name }).run();
     };
     reader.readAsDataURL(file);
   };
@@ -249,11 +252,11 @@ function Toolbar({ editor, onAddAttachment }: { editor: Editor; onAddAttachment?
     const previous = editor.getAttributes("link").href as string | undefined;
     const url = window.prompt("رابط:", previous ?? "https://");
     if (url === null) return;
-    if (url === "") {
-      editor.chain().focus().unsetLink().run();
+    if (!url.trim()) {
+      editor.chain().focus().extendMarkRange("link").unsetLink().run();
       return;
     }
-    editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
+    editor.chain().focus().extendMarkRange("link").setLink({ href: url.trim() }).run();
   };
 
   return (
