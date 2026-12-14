@@ -185,7 +185,13 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
         )}
         {group === "insert" && (
           <>
-            <Btn label="جدول" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon className="size-4" /></Btn>
+            {!editor.isActive("table") ? <Btn label="جدول" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon className="size-4" /></Btn> : <>
+              <ToolButton className="w-auto min-w-11 px-2" label="إضافة صف" disabled={!editor.can().addRowAfter()} onClick={() => { editor.chain().focus().addRowAfter().run(); }}><span className="text-xs">+ صف</span></ToolButton>
+              <ToolButton className="w-auto min-w-11 px-2" label="إضافة عمود" disabled={!editor.can().addColumnAfter()} onClick={() => { editor.chain().focus().addColumnAfter().run(); }}><span className="text-xs">+ عمود</span></ToolButton>
+              <ToolButton className="w-auto min-w-11 px-2" label="حذف صف" disabled={!editor.can().deleteRow()} onClick={() => { if (!window.confirm("حذف صف؟")) return; editor.chain().focus().deleteRow().run(); }}><span className="text-xs">− صف</span></ToolButton>
+              <ToolButton className="w-auto min-w-11 px-2" label="حذف عمود" disabled={!editor.can().deleteColumn()} onClick={() => { if (!window.confirm("حذف عمود؟")) return; editor.chain().focus().deleteColumn().run(); }}><span className="text-xs">− عمود</span></ToolButton>
+              <ToolButton className="w-auto min-w-11 px-2" label="حذف الجدول" disabled={!editor.can().deleteTable()} onClick={() => { if (!window.confirm("حذف الجدول؟")) return; editor.chain().focus().deleteTable().run(); }}><span className="text-xs">حذف الجدول</span></ToolButton>
+            </>}
             <Btn label="اقتباس" onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="size-4" /></Btn>
             <Btn label="فاصل" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="size-4" /></Btn>
             <DictateButton size="sm" live label="إملاء صوتي داخل الصفحة"
