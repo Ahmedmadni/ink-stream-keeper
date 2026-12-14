@@ -1,4 +1,4 @@
-import { useEditor, EditorContent, type Editor } from "@tiptap/react";
+import { useEditor, useEditorState, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Link from "@tiptap/extension-link";
@@ -23,7 +23,7 @@ import {
   List, ListOrdered, ListChecks, Quote, Highlighter, Link as LinkIcon,
   Image as ImgIcon, AlignRight, AlignCenter, AlignLeft, Undo2, Redo2,
   Table as TableIcon, Code2, Minus, Superscript as SupIcon, Subscript as SubIcon,
-  Palette, Pilcrow, Type,
+  Palette, Pilcrow, Type, Plus, Trash2, Rows3, Columns3, Merge, Split,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ToolButton } from "@/components/ToolButton";
@@ -185,7 +185,7 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
         )}
         {group === "insert" && (
           <>
-            <Btn label="جدول" onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><TableIcon className="size-4" /></Btn>
+            <TableTools editor={editor} />
             <Btn label="اقتباس" onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="size-4" /></Btn>
             <Btn label="فاصل" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="size-4" /></Btn>
             <DictateButton size="sm" live label="إملاء صوتي داخل الصفحة"
@@ -272,7 +272,7 @@ function Toolbar({ editor, onAddAttachment }: { editor: Editor; onAddAttachment?
         <Divider />
         <Btn onClick={setLink} active={editor.isActive("link")} label="رابط"><LinkIcon className="size-4" /></Btn>
         <Btn onClick={() => imgInput.current?.click()} label="صورة"><ImgIcon className="size-4" /></Btn>
-        <Btn onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()} label="جدول"><TableIcon className="size-4" /></Btn>
+        <TableTools editor={editor} />
         {onAddAttachment && (
           <Btn onClick={() => fileInput.current?.click()} label="ملف مرفق"><span className="text-xs font-bold">📎</span></Btn>
         )}
@@ -289,6 +289,48 @@ function Toolbar({ editor, onAddAttachment }: { editor: Editor; onAddAttachment?
       <input ref={colorInput} type="color" hidden onChange={(e) => {
         editor.chain().focus().setColor(e.target.value).run();
       }} />
+    </div>
+  );
+}
+
+function TableTools({ editor }: { editor: Editor }) {
+  const [rows, setRows] = useState(3);
+  const [cols, setCols] = useState(3);
+  const [header, setHeader] = useState(true);
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      inTable: e.isActive("table"),
+      merge: e.can().mergeCells(),
+      split: e.can().splitCell(),
+    }),
+  });
+  const sizes = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  return (
+    <div className="flex shrink-0 items-center gap-1" role="group" aria-label="أدوات الجدول">
+      {state.inTable ? (
+        <>
+          <ToolButton label="إضافة صف بعد الحالي" onClick={() => editor.chain().focus().addRowAfter().run()}><Rows3 className="size-4" /><Plus className="size-3" /></ToolButton>
+          <ToolButton label="إضافة عمود بعد الحالي" onClick={() => editor.chain().focus().addColumnAfter().run()}><Columns3 className="size-4" /><Plus className="size-3" /></ToolButton>
+          <ToolButton label="حذف الصف" onClick={() => editor.chain().focus().deleteRow().run()}><Rows3 className="size-4" /><Minus className="size-3" /></ToolButton>
+          <ToolButton label="حذف العمود" onClick={() => editor.chain().focus().deleteColumn().run()}><Columns3 className="size-4" /><Minus className="size-3" /></ToolButton>
+          <ToolButton label="دمج الخلايا المحددة" disabled={!state.merge} onClick={() => editor.chain().focus().mergeCells().run()}><Merge className="size-4" /></ToolButton>
+          <ToolButton label="تقسيم الخلية" disabled={!state.split} onClick={() => editor.chain().focus().splitCell().run()}><Split className="size-4" /></ToolButton>
+          <ToolButton label="تبديل صف العناوين" onClick={() => editor.chain().focus().toggleHeaderRow().run()}><TableIcon className="size-4" /></ToolButton>
+          <ToolButton label="حذف الجدول" onClick={() => { if (window.confirm("حذف الجدول بالكامل؟")) editor.chain().focus().deleteTable().run(); }}><Trash2 className="size-4" /></ToolButton>
+        </>
+      ) : (
+        <>
+          <select aria-label="عدد صفوف الجدول" title="عدد الصفوف" value={rows} onChange={e => setRows(Number(e.target.value))} className="h-11 rounded-lg border border-border bg-background px-1 text-xs">
+            {sizes.map(n => <option key={n} value={n}>{n} صف</option>)}
+          </select>
+          <select aria-label="عدد أعمدة الجدول" title="عدد الأعمدة" value={cols} onChange={e => setCols(Number(e.target.value))} className="h-11 rounded-lg border border-border bg-background px-1 text-xs">
+            {sizes.map(n => <option key={n} value={n}>{n} عمود</option>)}
+          </select>
+          <ToolButton label="صف عناوين" active={header} aria-pressed={header} onClick={() => setHeader(v => !v)}><Heading1 className="size-4" /></ToolButton>
+          <ToolButton label="إدراج جدول" onClick={() => editor.chain().focus().insertTable({ rows, cols, withHeaderRow: header }).run()}><TableIcon className="size-4" /></ToolButton>
+        </>
+      )}
     </div>
   );
 }
