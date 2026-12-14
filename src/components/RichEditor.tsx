@@ -139,7 +139,7 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
     ["text", "تنسيق النص"], ["paragraph", "الفقرات"], ["insert", "إدراج"],
   ] as const;
   return (
-    <div className={"rounded-2xl border border-border bg-card/95 p-2 shadow-sm " + (workspace ? "flex items-center gap-2" : "")}>
+    <div className={"rounded-2xl border border-border bg-card/95 p-2 shadow-sm " + (workspace ? "flex min-w-0 flex-wrap items-center gap-1 sm:flex-nowrap sm:gap-2" : "")}>
       <div className="flex shrink-0 gap-1" role="tablist" aria-label="مجموعات أدوات الكتابة">
         {actions.map(([key, label]) => (
           <ToolButton key={key} role="tab" aria-selected={group === key} label={label} active={group === key}
@@ -149,7 +149,7 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
           </ToolButton>
         ))}
       </div>
-      <div className={(workspace ? "min-w-0 flex-1 overflow-x-auto whitespace-nowrap" : "mt-2 flex-wrap") + " flex items-center gap-1"} role="tabpanel" aria-label="أدوات الكتابة">
+      <div className={(workspace ? "min-w-0 basis-full overflow-x-auto whitespace-nowrap sm:basis-auto sm:flex-1" : "mt-2 flex-wrap") + " flex items-center gap-1"} role="tabpanel" aria-label="أدوات الكتابة">
         {group === "text" && (
           <>
             <label className={workspace ? "relative grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-background focus-within:ring-2 focus-within:ring-primary" : ""}>
@@ -172,15 +172,15 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
         )}
         {group === "paragraph" && (
           <>
-            <Btn label="عنوان رئيسي" onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}><Heading1 className="size-4" /></Btn>
-            <Btn label="عنوان فرعي" onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 className="size-4" /></Btn>
-            <Btn label="فقرة" onClick={() => editor.chain().focus().setParagraph().run()}><Pilcrow className="size-4" /></Btn>
-            <Btn label="قائمة" onClick={() => editor.chain().focus().toggleBulletList().run()}><List className="size-4" /></Btn>
-            <Btn label="قائمة مرقمة" onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered className="size-4" /></Btn>
-            <Btn label="مهام" onClick={() => editor.chain().focus().toggleTaskList().run()}><ListChecks className="size-4" /></Btn>
-            <Btn label="محاذاة يمين" onClick={() => editor.chain().focus().setTextAlign("right").run()}><AlignRight className="size-4" /></Btn>
-            <Btn label="محاذاة وسط" onClick={() => editor.chain().focus().setTextAlign("center").run()}><AlignCenter className="size-4" /></Btn>
-            <Btn label="محاذاة يسار" onClick={() => editor.chain().focus().setTextAlign("left").run()}><AlignLeft className="size-4" /></Btn>
+            <Btn label="عنوان رئيسي" active={editor.isActive("heading", { level: 1 })} onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}><Heading1 className="size-4" /></Btn>
+            <Btn label="عنوان فرعي" active={editor.isActive("heading", { level: 2 })} onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}><Heading2 className="size-4" /></Btn>
+            <Btn label="فقرة" active={editor.isActive("paragraph")} onClick={() => editor.chain().focus().setParagraph().run()}><Pilcrow className="size-4" /></Btn>
+            <Btn label="قائمة" active={editor.isActive("bulletList")} onClick={() => editor.chain().focus().toggleBulletList().run()}><List className="size-4" /></Btn>
+            <Btn label="قائمة مرقمة" active={editor.isActive("orderedList")} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered className="size-4" /></Btn>
+            <Btn label="مهام" active={editor.isActive("taskList")} onClick={() => editor.chain().focus().toggleTaskList().run()}><ListChecks className="size-4" /></Btn>
+            <Btn label="محاذاة يمين" active={editor.isActive({ textAlign: "right" })} onClick={() => editor.chain().focus().setTextAlign("right").run()}><AlignRight className="size-4" /></Btn>
+            <Btn label="محاذاة وسط" active={editor.isActive({ textAlign: "center" })} onClick={() => editor.chain().focus().setTextAlign("center").run()}><AlignCenter className="size-4" /></Btn>
+            <Btn label="محاذاة يسار" active={editor.isActive({ textAlign: "left" })} onClick={() => editor.chain().focus().setTextAlign("left").run()}><AlignLeft className="size-4" /></Btn>
           </>
         )}
         {group === "insert" && (
