@@ -11,6 +11,7 @@ import {
 } from "@/lib/purchases";
 import { formatCurrency } from "@/lib/item-types";
 import { parseNonNegativeAmount } from "@/lib/numbers";
+import { budgetRemaining } from "@/lib/deadline";
 import { ProgressCard } from "@/components/items/ProgressCard";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -116,6 +117,18 @@ function PurchasesPage() {
                   title={<span className="text-xs text-muted-foreground">الإنجاز</span>}
                   value={s?.progress ?? 0}
                 />
+                {l.budget > 0 ? (() => {
+                  const remaining = budgetRemaining(l.budget, spent);
+                  return remaining < 0 ? (
+                    <p className="mt-2 text-xs font-bold text-destructive">
+                      تجاوزت الميزانية بـ{formatCurrency(-remaining, l.currency)}
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      المتبقي من الميزانية: {formatCurrency(remaining, l.currency)}
+                    </p>
+                  );
+                })() : null}
               </Link>
             );
           })
