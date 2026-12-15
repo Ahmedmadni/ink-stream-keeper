@@ -401,6 +401,18 @@
   min-width: 3rem;
   position: relative;
 }
+/* Wide tables scroll inside the editor on narrow screens instead of
+   crushing cells or widening the page; small tables keep full width. */
+.prose-mf table:has(> tbody > tr > :nth-child(5)) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  table-layout: auto;
+}
+.prose-mf table:has(> tbody > tr > :nth-child(5)) th,
+.prose-mf table:has(> tbody > tr > :nth-child(5)) td {
+  min-width: 5.5rem;
+}
 .prose-mf th {
   background: var(--color-primary-soft);
   font-weight: 700;
