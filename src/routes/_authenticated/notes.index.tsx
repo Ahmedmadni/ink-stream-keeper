@@ -4,7 +4,7 @@ import { Search, Pin, Star, Plus, NotebookText } from "lucide-react";
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { useCategories, useNotes, tsOf } from "@/lib/data";
 import { LoadingState, ErrorState } from "@/components/feedback";
-import { formatRelative, plainTextFromHtml } from "@/lib/format";
+import { formatRelative, plainTextExcerpt, plainTextFromHtml } from "@/lib/format";
 import { CategoryBar, CategoryChip } from "@/components/CategoryBar";
 import { DesktopNoteCard } from "@/components/DesktopNoteCard";
 import { isDesktop } from "@/services/desktop";
@@ -38,22 +38,28 @@ function NotesPage() {
   const setCat = (v: string) =>
     navigate({ to: "/notes", search: v === "all" ? {} : { cat: v }, replace: true });
 
+  // Extract searchable text once per notes change, not per keystroke:
+  // note bodies can embed multi-megabyte base64 images.
+  const searchText = useMemo(
+    () =>
+      new Map(
+        notes.map((n) => [
+          n.id,
+          `${n.title} ${plainTextFromHtml(n.content ?? "")}`.toLowerCase(),
+        ]),
+      ),
+    [notes],
+  );
   const filtered = useMemo(() => {
+    const s = q.trim().toLowerCase();
     return notes
       .filter((n) => (cat === "all" ? true : n.category_id === cat))
-      .filter((n) => {
-        if (!q.trim()) return true;
-        const s = q.trim().toLowerCase();
-        return (
-          n.title.toLowerCase().includes(s) ||
-          plainTextFromHtml(n.content).toLowerCase().includes(s)
-        );
-      })
+      .filter((n) => !s || (searchText.get(n.id) ?? "").includes(s))
       .sort(
         (a, b) =>
           Number(!!b.pinned) - Number(!!a.pinned) || tsOf(b.updated_at) - tsOf(a.updated_at),
       );
-  }, [notes, q, cat]);
+  }, [notes, q, cat, searchText]);
 
   return (
     <AppShell>
@@ -148,7 +154,7 @@ function NotesPage() {
                     {n.favorite && <Star className="size-3.5 shrink-0 fill-warning text-warning" />}
                   </div>
                   <p className="mt-2 line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">
-                    {plainTextFromHtml(n.content) || "ملاحظة فارغة"}
+                    {plainTextExcerpt(n.content ?? "", 180) || "ملاحظة فارغة"}
                   </p>
                   <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
                     {c && (

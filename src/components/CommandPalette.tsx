@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   CheckSquare, Home, LayoutGrid, NotebookText, Plus, Settings, ShieldCheck, ShoppingBag, Target,
@@ -26,8 +26,20 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const navigate = useNavigate();
-  const { data: notes = [] } = useNotes();
-  const { data: tasks = [] } = useTasks();
+  // The palette mounts in the shell on every page; do not fetch note/task
+  // bodies until it is actually opened (cached data still shows instantly).
+  const { data: notes = [] } = useNotes(open);
+  const { data: tasks = [] } = useTasks(open);
+  const noteSearchText = useMemo(
+    () =>
+      new Map(
+        notes.map((note) => [
+          note.id,
+          `${note.title} ${plainTextFromHtml(note.content ?? "")}`,
+        ]),
+      ),
+    [notes],
+  );
 
   const visibleTasks = filterCommandItems(
     tasks, query,
@@ -35,7 +47,7 @@ export function CommandPalette() {
   );
   const visibleNotes = filterCommandItems(
     notes, query,
-    (note) => `${note.title} ${plainTextFromHtml(note.content ?? "")}`,
+    (note) => noteSearchText.get(note.id) ?? note.title,
   );
 
   useEffect(() => {
@@ -95,7 +107,7 @@ export function CommandPalette() {
             {visibleNotes.map((n) => (
               <CommandItem
                 key={n.id}
-                value={`ملاحظة ${n.title} ${plainTextFromHtml(n.content ?? "")}`}
+                value={`ملاحظة ${noteSearchText.get(n.id) ?? n.title}`}
                 onSelect={() => go("/notes/$id", { id: n.id })}
               >
                 <NotebookText /> <span className="truncate">{n.title || "بدون عنوان"}</span>
