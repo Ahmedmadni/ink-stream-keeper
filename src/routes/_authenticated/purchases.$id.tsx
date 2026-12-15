@@ -1,6 +1,6 @@
 import { pageHead } from "@/lib/page-head";
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Plus, Store } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -11,6 +11,7 @@ import {
   useReorderPurchaseItems, type PurchaseItem,
 } from "@/lib/purchases";
 import { formatCurrency } from "@/lib/item-types";
+import { parseLocalizedNumber, parseNonNegativeAmount } from "@/lib/numbers";
 import { EditableChecklistRow } from "@/components/items/EditableChecklistRow";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BlockProvider, BlockRenderer, Toolbar } from "@/components/blocks";
@@ -81,12 +82,15 @@ function AddItemBar({ listId, nextSort }: { listId: string; nextSort: number }) 
   const [price, setPrice] = useState("");
   const [store, setStore] = useState("");
 
+  const parsedQty = parseLocalizedNumber(qty);
+  const parsedPrice = price.trim() ? parseNonNegativeAmount(price) : 0;
+  const invalid = parsedQty === null || parsedQty <= 0 || parsedPrice === null;
   async function submit() {
-    const t = title.trim(); if (!t) return;
+    const t = title.trim(); if (!t || invalid) return;
     await add.mutateAsync({
       listId, sort: nextSort, title: t,
-      quantity: Number(qty) || 1,
-      expected_price: Number(price) || 0,
+      quantity: parsedQty,
+      expected_price: parsedPrice,
       store_name: store.trim() || null,
     });
     setTitle(""); setQty("1"); setPrice(""); setStore("");
@@ -101,7 +105,7 @@ function AddItemBar({ listId, nextSort }: { listId: string; nextSort: number }) 
           onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
           className="rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none"
         />
-        <button onClick={submit} disabled={!title.trim() || add.isPending} className="grid size-10 place-items-center rounded-xl gradient-primary text-primary-foreground disabled:opacity-50" aria-label="إضافة">
+        <button onClick={submit} disabled={!title.trim() || invalid || add.isPending} className="grid size-10 place-items-center rounded-xl gradient-primary text-primary-foreground disabled:opacity-50" aria-label="إضافة">
           <Plus className="size-4" />
         </button>
       </div>
@@ -113,6 +117,9 @@ function AddItemBar({ listId, nextSort }: { listId: string; nextSort: number }) 
         <input value={store} onChange={(e) => setStore(e.target.value)} placeholder="المتجر"
                className="rounded-xl border border-input bg-background px-2 py-2 text-xs outline-none" />
       </div>
+      {invalid && (qty.trim() || price.trim()) ? (
+        <p className="text-xs text-destructive">الكمية والسعر أرقام موجبة — تقدر تكتبها بالعربي مثل ٢ أو ١٢٫٥</p>
+      ) : null}
     </div>
   );
 }
@@ -129,7 +136,9 @@ function ItemsList({ listId, items, currency }: { listId: string; items: Purchas
     update.mutate({ id: it.id, listId, patch: { purchased: next } });
   }, [update, listId]);
   const onPriceCommit = useCallback((it: PurchaseItem, raw: string) => {
-    const v = raw === "" ? null : Number(raw);
+    const v = raw.trim() === "" ? null : parseNonNegativeAmount(raw);
+    // Invalid text (including NaN-producing input) never reaches the database.
+    if (raw.trim() !== "" && v === null) return;
     if (v === it.actual_price) return;
     update.mutate({ id: it.id, listId, patch: { actual_price: v } });
   }, [update, listId]);
@@ -180,6 +189,10 @@ function ItemRow({ item, idx, total, currency, onToggle, onTitleChange, onPriceC
   const lineExpected = useMemo(() => (item.quantity || 0) * (item.expected_price || 0), [item.quantity, item.expected_price]);
   const lineActual = useMemo(() => (item.quantity || 0) * (item.actual_price ?? item.expected_price ?? 0), [item.quantity, item.actual_price, item.expected_price]);
   const [priceDraft, setPriceDraft] = useState<string>(item.actual_price?.toString() ?? "");
+  // Keep the draft in sync when the saved price changes elsewhere.
+  useEffect(() => {
+    setPriceDraft(item.actual_price?.toString() ?? "");
+  }, [item.actual_price]);
   return (
     <EditableChecklistRow
       id={item.id} checked={item.purchased} text={item.title}
@@ -208,7 +221,11 @@ function ItemRow({ item, idx, total, currency, onToggle, onTitleChange, onPriceC
       right={
         <input
           value={priceDraft} onChange={(e) => setPriceDraft(e.target.value)}
-          onBlur={() => onPriceCommit(item, priceDraft)}
+          onBlur={() => {
+            onPriceCommit(item, priceDraft);
+            if (priceDraft.trim() && parseNonNegativeAmount(priceDraft) === null)
+              setPriceDraft(item.actual_price?.toString() ?? "");
+          }}
           inputMode="decimal" placeholder="فعلي"
           className="w-20 rounded-md border border-input bg-background px-2 py-1 text-[11px] outline-none"
           aria-label="السعر الفعلي"

@@ -10,6 +10,7 @@ import {
   type PurchaseStats,
 } from "@/lib/purchases";
 import { formatCurrency } from "@/lib/item-types";
+import { parseNonNegativeAmount } from "@/lib/numbers";
 import { ProgressCard } from "@/components/items/ProgressCard";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -33,10 +34,11 @@ function PurchasesPage() {
     return m;
   }, [stats]);
 
+  const parsedBudget = budget.trim() ? parseNonNegativeAmount(budget) : 0;
   async function submit() {
-    const t = title.trim(); if (!t) return;
+    const t = title.trim(); if (!t || parsedBudget === null) return;
     const created = await create.mutateAsync({
-      title: t, budget: Number(budget) || 0,
+      title: t, budget: parsedBudget,
     });
     setTitle(""); setBudget(""); setCreating(false);
     router.navigate({ to: "/purchases/$id", params: { id: created.id } });
@@ -68,10 +70,13 @@ function PurchasesPage() {
               inputMode="decimal" placeholder="الميزانية (اختياري)"
               className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm outline-none"
             />
-            <button onClick={submit} disabled={!title.trim() || create.isPending} className="rounded-xl gradient-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">
+            <button onClick={submit} disabled={!title.trim() || parsedBudget === null || create.isPending} className="rounded-xl gradient-primary px-4 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50">
               إنشاء
             </button>
           </div>
+          {parsedBudget === null ? (
+            <p className="text-xs text-destructive">الميزانية غير صالحة — اكتب رقمًا موجبًا مثل ٥٠٠ أو 500.50</p>
+          ) : null}
         </div>
       ) : null}
 
