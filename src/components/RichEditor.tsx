@@ -23,7 +23,7 @@ import {
   List, ListOrdered, ListChecks, Quote, Highlighter, Link as LinkIcon,
   Image as ImgIcon, AlignRight, AlignCenter, AlignLeft, Undo2, Redo2,
   Table as TableIcon, Code2, Minus, Superscript as SupIcon, Subscript as SubIcon,
-  Palette, Pilcrow, Type, Plus, Trash2, Rows3, Columns3, Merge, Split,
+  Palette, Pilcrow, Type, Plus, Trash2, Rows3, Columns3, Merge, Split, Paperclip,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ToolButton } from "@/components/ToolButton";
@@ -195,12 +195,13 @@ export function CompactToolbar({ editor, onAddAttachment, workspace = false }: {
               editor.chain().focus().extendMarkRange("link").setLink({ href: url.trim() }).run();
             }}><LinkIcon className="size-4" /></Btn>
             <Btn label="إدراج صورة داخل الصفحة" onClick={() => imageInput.current?.click()}><ImgIcon className="size-4" /></Btn>
-            <Btn label="اقتباس" onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="size-4" /></Btn>
+            <Btn label="اقتباس" active={editor.isActive("blockquote")} onClick={() => editor.chain().focus().toggleBlockquote().run()}><Quote className="size-4" /></Btn>
+            <Btn label="كتلة كود" active={editor.isActive("codeBlock")} onClick={() => editor.chain().focus().toggleCodeBlock().run()}><Code2 className="size-4" /></Btn>
             <Btn label="فاصل" onClick={() => editor.chain().focus().setHorizontalRule().run()}><Minus className="size-4" /></Btn>
             <DictateButton size="sm" live label="إملاء صوتي داخل الصفحة"
               onText={(t) => editor.chain().focus().insertContent(t + " ").run()}
               onAudioFile={onAddAttachment} />
-            {onAddAttachment && <Btn label="إرفاق ملف" onClick={() => upload.current?.click()}><ImgIcon className="size-4" /></Btn>}
+            {onAddAttachment && <Btn label="إرفاق ملف" onClick={() => upload.current?.click()}><Paperclip className="size-4" /></Btn>}
           </>
         )}
         <Divider />
@@ -299,7 +300,7 @@ function Toolbar({ editor, onAddAttachment }: { editor: Editor; onAddAttachment?
         <Btn onClick={() => imgInput.current?.click()} label="صورة"><ImgIcon className="size-4" /></Btn>
         <TableTools editor={editor} />
         {onAddAttachment && (
-          <Btn onClick={() => fileInput.current?.click()} label="ملف مرفق"><span className="text-xs font-bold">📎</span></Btn>
+          <Btn onClick={() => fileInput.current?.click()} label="ملف مرفق"><Paperclip className="size-4" /></Btn>
         )}
         <Divider />
         <Btn onClick={() => editor.chain().focus().undo().run()} label="تراجع"><Undo2 className="size-4" /></Btn>
