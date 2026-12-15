@@ -31,6 +31,11 @@ The download is a portable folder; it is not an installer.
   current account and row-level access rules.
 - Downloaded backups use the system save dialog. Native Android permission
   controls remain Android-only, and installation prompts are hidden on desktop.
+- Window position, size and maximized state persist in the user profile
+  (`window-state.json`) and are restored only when they intersect a connected
+  display; corrupt or off-screen state falls back to the default size. The
+  startup background follows the OS light/dark theme, and a crashed renderer
+  reloads the bundled app (bounded to three reloads per minute).
 
 The executable has no Windows publisher certificate configured. The Android
 distribution key is separate and is never used as a Windows code-signing key.

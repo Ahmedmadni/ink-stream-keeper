@@ -1,9 +1,10 @@
-const { app, BrowserWindow, session, shell, protocol, net, ipcMain } = require("electron");
+const { app, BrowserWindow, session, shell, protocol, net, ipcMain, screen, nativeTheme } = require("electron");
 const { join, basename } = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { existsSync } = require("node:fs");
+const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { createFloatingNotes } = require("./floating-notes.cjs");
 const { floatingAssetPath } = require("./floating-security.cjs");
+const { resolveWindowOptions, captureWindowState } = require("./window-state.cjs");
 const {
   APP_URL,
   RECOVERY_SCHEME,
@@ -59,16 +60,55 @@ function trusted(event) {
   );
 }
 
+const windowStatePath = () => join(app.getPath("userData"), "window-state.json");
+
+function loadWindowOptions() {
+  let saved = null;
+  try {
+    saved = JSON.parse(readFileSync(windowStatePath(), "utf8"));
+  } catch {
+    saved = null;
+  }
+  return resolveWindowOptions(saved, screen.getAllDisplays().map((d) => d.workArea));
+}
+
+let saveTimer;
+function persistWindowState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const state = captureWindowState(mainWindow.getNormalBounds(), mainWindow.isMaximized());
+  if (!state) return;
+  try {
+    writeFileSync(windowStatePath(), JSON.stringify(state));
+  } catch {
+    // Geometry is a convenience; a read-only profile must not break the app.
+  }
+}
+function schedulePersistWindowState() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persistWindowState, 400);
+}
+
+let crashReloads = [];
+function recoverFromRendererCrash() {
+  const now = Date.now();
+  crashReloads = crashReloads.filter((at) => now - at < 60_000);
+  if (crashReloads.length >= 3 || !mainWindow || mainWindow.isDestroyed()) return;
+  crashReloads.push(now);
+  callbackReady = false;
+  void mainWindow.loadURL(`${APP_URL}/`);
+}
+
 function createWindow() {
   callbackReady = false;
+  const { maximized, ...bounds } = loadWindowOptions();
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    ...bounds,
     minWidth: 380,
     minHeight: 600,
     title: "MemoFlow",
     icon: join(__dirname, "app.png"),
-    backgroundColor: "#f5f6f8",
+    // Match the OS theme so a dark-mode launch does not flash white.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#17191d" : "#f5f6f8",
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
@@ -88,6 +128,13 @@ function createWindow() {
   });
   mainWindow.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
     if (mainFrame && !inPlace) callbackReady = false;
+  });
+  if (maximized) mainWindow.maximize();
+  for (const event of ["resize", "move", "maximize", "unmaximize"])
+    mainWindow.on(event, schedulePersistWindowState);
+  mainWindow.on("close", persistWindowState);
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    if (details.reason !== "clean-exit") recoverFromRendererCrash();
   });
   mainWindow.on("closed", () => {
     floatingNotes?.closeAll();
