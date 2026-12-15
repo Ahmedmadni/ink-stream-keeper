@@ -176,11 +176,11 @@ export const profileQuery = queryOptions({
 export function useCategories() {
   return useQuery(categoriesQuery);
 }
-export function useNotes() {
-  return useQuery(notesQuery);
+export function useNotes(enabled = true) {
+  return useQuery({ ...notesQuery, enabled });
 }
-export function useTasks() {
-  return useQuery(tasksQuery);
+export function useTasks(enabled = true) {
+  return useQuery({ ...tasksQuery, enabled });
 }
 export function useProfile() {
   return useQuery(profileQuery);
