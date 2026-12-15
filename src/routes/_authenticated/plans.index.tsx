@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Loader2, Plus, Star, Target, Calendar, ChevronLeft } from "lucide-react";
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { usePlans, usePlanStats, PLAN_TYPES, type PlanType, useUpdatePlan } from "@/lib/plans";
+import { deadlineLabel, deadlineState, parseLocalDate } from "@/lib/deadline";
 
 export const Route = createFileRoute("/_authenticated/plans/")({
   head: () => pageHead("MemoFlow — الخطط", "تنظيم أهدافك وخطط التعلم والمشاريع في MemoFlow."),
@@ -84,11 +85,18 @@ function PlansListPage() {
                       </div>
                       <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                         <span className="rounded-md bg-secondary px-1.5 py-0.5 font-bold">{def.label}</span>
-                        {p.end_date && (
-                          <span className="inline-flex items-center gap-1"><Calendar className="size-3" />
-                            {new Date(p.end_date).toLocaleDateString("ar-EG")}
-                          </span>
-                        )}
+                        {p.end_date && (() => {
+                          const state = deadlineState(p.end_date);
+                          const urgent = state?.kind === "overdue" || state?.kind === "today";
+                          const soon = state?.kind === "soon";
+                          return (
+                            <span className={`inline-flex items-center gap-1 ${urgent ? "font-bold text-destructive" : soon ? "font-bold text-warning" : ""}`}>
+                              <Calendar className="size-3" />
+                              {(parseLocalDate(p.end_date) ?? new Date(p.end_date)).toLocaleDateString("ar-EG")}
+                              {state ? <span>· {deadlineLabel(state)}</span> : null}
+                            </span>
+                          );
+                        })()}
                       </div>
                       {p.objective && <p className="mt-2 line-clamp-2 text-[12px] text-muted-foreground">{p.objective}</p>}
                       <div className="mt-3">
