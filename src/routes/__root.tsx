@@ -26,6 +26,7 @@ import { DesktopFloatingCoordinator } from "@/components/DesktopFloatingCoordina
 import { DEVELOPER_NAME } from "@/lib/app-info";
 import { cancelNativeReminders } from "@/lib/native-reminders";
 import { forgetVerifiedUser } from "@/lib/offline-verified-session";
+import { isChunkLoadError, recoverFromChunkError } from "@/lib/chunk-recovery";
 
 function NotFoundComponent() {
   return (
@@ -54,7 +55,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
+    // A stale bundle cannot be fixed by retrying the route; reload once.
+    recoverFromChunkError(error);
   }, [error]);
+  const staleBundle = isChunkLoadError(error);
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background px-4">
@@ -63,7 +67,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           تعذر تحميل الصفحة
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          حدث خطأ أثناء تحميل الصفحة. جرّب إعادة المحاولة أو الرجوع للرئيسية.
+          {staleBundle
+            ? "يوجد تحديث جديد للتطبيق. أعد تحميل الصفحة لاستخدامه، ولن تفقد مذكراتك المحفوظة."
+            : "حدث خطأ أثناء تحميل الصفحة. جرّب إعادة المحاولة أو الرجوع للرئيسية."}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
@@ -74,6 +80,12 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             إعادة المحاولة
+          </button>
+          <button
+            onClick={() => window.location.reload()}
+            className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
+          >
+            إعادة تحميل التطبيق
           </button>
           <a
             href="/"
