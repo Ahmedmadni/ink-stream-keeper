@@ -113,8 +113,9 @@ export const plansQuery = queryOptions({
   },
 });
 
-export function usePlans(type?: PlanType | null) {
+export function usePlans(type?: PlanType | null, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: planKeys.list(type ?? null),
     queryFn: async (): Promise<Plan[]> => {
       let q = supabase.from("plans").select("*")
