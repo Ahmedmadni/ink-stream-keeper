@@ -1,0 +1,18 @@
+# Weekly dependency and GitHub Actions update proposals.
+# Updates arrive as PRs and must pass verify/android-debug/windows-release
+# before merging; nothing here auto-merges.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
