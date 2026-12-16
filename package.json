@@ -18,6 +18,7 @@
     "test": "bun test tests",
     "test:browser": "node tests/browser-smoke.cjs && node tests/note-browser.cjs && node tests/backup-browser.cjs && node tests/vault-attachment-journal-browser.cjs && node tests/offline-edit-browser.cjs",
     "android:verify": "node scripts/verify-android-bundle.mjs",
+    "release:bump": "node scripts/bump-version.mjs",
     "android:sync": "bun run build:native && cap sync android && bun run android:verify",
     "android:debug": "bun run android:sync && cd android && ./gradlew assembleDebug",
     "android:bundle": "bun run android:sync && cd android && ./gradlew bundleRelease"
