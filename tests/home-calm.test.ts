@@ -76,3 +76,24 @@ describe("calm tasks, plans and purchases lists", () => {
     }
   });
 });
+
+describe("calm note page", () => {
+  test("recorder and sub-items are collapsed, title is calm", () => {
+    const note = readFileSync(
+      join(import.meta.dir, "..", "src/routes/_authenticated/notes.$id.tsx"), "utf8");
+    expect(note).toContain("<details");
+    expect(note).toContain("تسجيل وتفريغ صوتي");
+    expect(note).toContain("بنود الملاحظة");
+    expect(note).toContain("text-[20px] font-semibold");
+    expect(note).not.toContain("font-extrabold");
+  });
+
+  test("paper settings stay one icon away in the top bar", () => {
+    const workspace = readFileSync(
+      join(import.meta.dir, "..", "src/features/notebook/NotebookWorkspace.tsx"), "utf8");
+    for (const label of ["خلفية الورقة", "حجم الورقة", "الاتجاه", "لون الخامة"]) {
+      expect(workspace).toContain(label);
+    }
+    expect(workspace).toContain('["paper", "ورق", Layers]');
+  });
+});
