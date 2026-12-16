@@ -7,6 +7,8 @@ import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator,
 } from "@/components/ui/command";
 import { useNotes, useTasks } from "@/lib/data";
+import { usePlans } from "@/lib/plans";
+import { useAllPurchaseItems, usePurchaseLists } from "@/lib/purchases";
 import { plainTextFromHtml } from "@/lib/format";
 import { filterCommandItems } from "@/lib/command-search";
 
@@ -30,6 +32,9 @@ export function CommandPalette() {
   // bodies until it is actually opened (cached data still shows instantly).
   const { data: notes = [] } = useNotes(open);
   const { data: tasks = [] } = useTasks(open);
+  const { data: plans = [] } = usePlans(null, open);
+  const { data: purchaseLists = [] } = usePurchaseLists(open);
+  const { data: purchaseItems = [] } = useAllPurchaseItems(open);
   const noteSearchText = useMemo(
     () =>
       new Map(
@@ -48,6 +53,22 @@ export function CommandPalette() {
   const visibleNotes = filterCommandItems(
     notes, query,
     (note) => noteSearchText.get(note.id) ?? note.title,
+  );
+  const visiblePlans = filterCommandItems(
+    plans, query,
+    (plan) => [plan.title, plan.objective].filter(Boolean).join(" "),
+  );
+  const visibleLists = filterCommandItems(
+    purchaseLists, query,
+    (list) => [list.title, list.description, list.notes].filter(Boolean).join(" "),
+  );
+  const listTitleById = useMemo(
+    () => new Map(purchaseLists.map((list) => [list.id, list.title])),
+    [purchaseLists],
+  );
+  const visibleItems = filterCommandItems(
+    purchaseItems, query,
+    (item) => [item.title, item.store_name, item.brand, item.notes].filter(Boolean).join(" "),
   );
 
   useEffect(() => {
@@ -98,6 +119,36 @@ export function CommandPalette() {
             {visibleTasks.map((t) => (
               <CommandItem key={t.id} value={`مهمة ${t.title} ${t.description ?? ""} ${t.notes ?? ""}`} onSelect={() => go("/tasks/$id", { id: t.id })}>
                 <CheckSquare /> <span className="truncate">{t.title}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {visiblePlans.length > 0 && (
+          <CommandGroup heading="الخطط">
+            {visiblePlans.map((plan) => (
+              <CommandItem key={plan.id} value={`خطة ${plan.title} ${plan.objective ?? ""}`} onSelect={() => go("/plans/$id", { id: plan.id })}>
+                <Target /> <span className="truncate">{plan.title}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {visibleLists.length > 0 && (
+          <CommandGroup heading="قوائم المشتريات">
+            {visibleLists.map((list) => (
+              <CommandItem key={list.id} value={`قائمة مشتريات ${list.title} ${list.description ?? ""}`} onSelect={() => go("/purchases/$id", { id: list.id })}>
+                <ShoppingBag /> <span className="truncate">{list.title}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        )}
+        {visibleItems.length > 0 && (
+          <CommandGroup heading="أصناف المشتريات">
+            {visibleItems.map((item) => (
+              <CommandItem key={item.id} value={`صنف ${item.title} ${item.store_name ?? ""} ${item.brand ?? ""}`} onSelect={() => go("/purchases/$id", { id: item.purchase_list_id })}>
+                <ShoppingBag /> <span className="truncate">{item.title}</span>
+                {listTitleById.get(item.purchase_list_id) && (
+                  <span className="ms-auto truncate text-xs text-muted-foreground">{listTitleById.get(item.purchase_list_id)}</span>
+                )}
               </CommandItem>
             ))}
           </CommandGroup>

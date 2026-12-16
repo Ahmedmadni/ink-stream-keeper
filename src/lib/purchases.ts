@@ -74,7 +74,26 @@ export const purchaseListsQuery = queryOptions({
   },
 });
 
-export function usePurchaseLists() { return useQuery(purchaseListsQuery); }
+export function usePurchaseLists(enabled = true) {
+  return useQuery({ ...purchaseListsQuery, enabled });
+}
+
+/** All purchase items, for global search; fetched only when asked. */
+export function useAllPurchaseItems(enabled = true) {
+  return useQuery({
+    queryKey: ["purchase_items", "all"] as const,
+    enabled,
+    queryFn: async (): Promise<PurchaseItem[]> => {
+      const { data, error } = await supabase
+        .from("purchase_items")
+        .select("*")
+        .order("updated_at", { ascending: false })
+        .limit(1000);
+      if (error) throw error;
+      return (data ?? []) as PurchaseItem[];
+    },
+  });
+}
 
 export function usePurchaseList(id: string) {
   return useQuery({

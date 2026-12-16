@@ -23,3 +23,20 @@ describe("command palette search coverage", () => {
     expect(filterCommandItems(rows, "مهمة", (row) => row.title, 0)).toEqual([]);
   });
 });
+
+describe("global search covers plans and purchases", () => {
+  const { readFileSync } = require("node:fs");
+  const { join } = require("node:path");
+  const palette = readFileSync(join(import.meta.dir, "..", "src/components/CommandPalette.tsx"), "utf8");
+
+  test("palette searches plans, purchase lists and items, fetched only when open", () => {
+    expect(palette).toContain("usePlans(null, open)");
+    expect(palette).toContain("usePurchaseLists(open)");
+    expect(palette).toContain("useAllPurchaseItems(open)");
+    for (const heading of ["الخطط", "قوائم المشتريات", "أصناف المشتريات"]) {
+      expect(palette).toContain(`heading="${heading}"`);
+    }
+    expect(palette).toContain('go("/plans/$id"');
+    expect(palette).toContain('go("/purchases/$id"');
+  });
+});
