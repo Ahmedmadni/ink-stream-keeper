@@ -851,11 +851,10 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           event.preventDefault(); historyStep(key === "y" || event.shiftKey);
         }
       }}>
-      <header className="sticky top-2 z-40 rounded-2xl border border-border bg-card/95 p-2 shadow-sm backdrop-blur">
+      <header className="sticky top-2 z-40 rounded-2xl border border-border bg-card/95 p-1.5 backdrop-blur">
         <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
           <div className="min-w-0 flex-1 sm:flex-none">
-            <h2 className="truncate text-sm font-bold">دفتر المذاكرة</h2>
-            <p className="truncate text-[11px] text-muted-foreground">{book.pages.length} صفحة · {SIZE_LABELS[page.size]} · {PAPER_LABELS[page.paper]}</p>
+            <p className="truncate px-2 text-[11px] text-muted-foreground">{book.pages.length} صفحة · {SIZE_LABELS[page.size]} · {PAPER_LABELS[page.paper]}</p>
           </div>
           {!immersive&&<div className="order-3 grid w-full grid-cols-5 gap-1 sm:order-none sm:mx-auto sm:flex sm:w-auto" role="tablist" aria-label="مجموعات أدوات الدفتر">
           {([

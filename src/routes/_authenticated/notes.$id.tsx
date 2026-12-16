@@ -134,7 +134,7 @@ function NoteEditor({ note }: { note: Note }) {
       <header className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] items-center gap-1 px-4 pb-2 pt-2">
         <Link
           to="/notes"
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-card shadow-card"
+          className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card"
           aria-label="العودة للمذكرات"
         >
           <ArrowRight className="size-5" />
@@ -154,7 +154,7 @@ function NoteEditor({ note }: { note: Note }) {
               setCopyDialog(true);
             }}
             >
-            <ShieldPlus className="size-4 text-primary" />
+            <ShieldPlus className="size-[18px] text-primary" />
           </ToolButton>
 
         <AudioRecorder
@@ -164,20 +164,20 @@ function NoteEditor({ note }: { note: Note }) {
         />
         <button
           onClick={() => updateNote.mutate({ id: note.id, patch: { pinned: !note.pinned } })}
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-card shadow-card"
+          className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card"
           aria-label="تثبيت"
         >
           <Pin
-            className={`size-4 ${note.pinned ? "rotate-45 text-primary" : "text-muted-foreground"}`}
+            className={`size-[18px] ${note.pinned ? "rotate-45 text-primary" : "text-muted-foreground"}`}
           />
         </button>
         <button
           onClick={() => updateNote.mutate({ id: note.id, patch: { favorite: !note.favorite } })}
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-card shadow-card"
+          className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card"
           aria-label="مفضلة"
         >
           <Star
-            className={`size-4 ${note.favorite ? "fill-warning text-warning" : "text-muted-foreground"}`}
+            className={`size-[18px] ${note.favorite ? "fill-warning text-warning" : "text-muted-foreground"}`}
           />
         </button>
         <button
@@ -199,10 +199,10 @@ function NoteEditor({ note }: { note: Note }) {
             }
             await router.navigate({ to: "/notes" });
           }}
-          className="grid size-10 shrink-0 place-items-center rounded-full bg-card shadow-card"
+          className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card"
           aria-label="حذف"
         >
-          <Trash2 className="size-4 text-destructive" />
+          <Trash2 className="size-[18px] text-destructive" />
         </button>
       </header>
 
@@ -297,13 +297,13 @@ function NoteEditor({ note }: { note: Note }) {
         )}
 
         <div className="flex items-start gap-2">
-          {note.emoji && <span className="text-2xl leading-tight">{note.emoji}</span>}
+          {note.emoji && <span className="text-xl leading-tight">{note.emoji}</span>}
           <input
             value={title}
             onChange={(e) => controller.edit({ title: e.target.value })}
             placeholder="بدون عنوان"
             aria-label="عنوان الملاحظة"
-            className="min-w-0 w-full bg-transparent text-xl font-extrabold leading-tight outline-none placeholder:text-muted-foreground/50"
+            className="min-w-0 w-full bg-transparent text-[20px] font-semibold leading-tight outline-none placeholder:text-muted-foreground/50"
           />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -328,7 +328,13 @@ function NoteEditor({ note }: { note: Note }) {
           />
         </div>
 
-        <div className="mt-6">
+        <details className="group mt-6 rounded-2xl border border-border bg-card">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            تسجيل وتفريغ صوتي
+            <span className="ms-auto text-xs text-muted-foreground group-open:hidden">فتح</span>
+            <span className="ms-auto hidden text-xs text-muted-foreground group-open:inline">إغلاق</span>
+          </summary>
+          <div className="px-3 pb-3">
           <LectureRecorder
             onInsert={(t) => {
               const html = t
@@ -343,9 +349,16 @@ function NoteEditor({ note }: { note: Note }) {
             }}
             onAudioFile={(file) => upload.mutate({ noteId: note.id, file })}
           />
-        </div>
+          </div>
+        </details>
 
-        <div className="mt-6">
+        <details className="group mt-3 rounded-2xl border border-border bg-card">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            بنود الملاحظة
+            <span className="ms-auto text-xs text-muted-foreground group-open:hidden">فتح</span>
+            <span className="ms-auto hidden text-xs text-muted-foreground group-open:inline">إغلاق</span>
+          </summary>
+          <div className="px-4 pb-4">
           <SubItemsTree
             parentType="note"
             parentId={note.id}
@@ -353,7 +366,8 @@ function NoteEditor({ note }: { note: Note }) {
             addPlaceholder="أضف بنداً للملاحظة…"
             allowConvertToTask
           />
-        </div>
+          </div>
+        </details>
 
         {attachments.length > 0 && (
           <section className="mt-6">
@@ -365,7 +379,7 @@ function NoteEditor({ note }: { note: Note }) {
                 const isImage = a.mime_type.startsWith("image/");
                 const isAudio = a.mime_type.startsWith("audio/");
                 return (
-                  <li key={a.id} className="rounded-2xl bg-card p-3 shadow-card">
+                  <li key={a.id} className="rounded-2xl border border-border bg-card p-3">
                     {isImage && a.url && (
                       <a
                         href={a.url}
