@@ -23,6 +23,9 @@ export const VERSION_FILES = [
   "electron/preload.cjs",
   "android/app/build.gradle",
   ".github/workflows/verify.yml",
+  "tests/android-release.test.ts",
+  "tests/desktop-smoke.cjs",
+  "docs/WEB_RELEASE.txt",
 ];
 
 export function isValidVersion(value) {

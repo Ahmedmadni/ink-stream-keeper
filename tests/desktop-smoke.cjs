@@ -307,7 +307,7 @@ const vaultEntries = [
     }
     assert.equal(await page.evaluate(() => location.protocol), "memoflow:");
     assert.equal(await page.evaluate(() => typeof window.require), "undefined");
-    assert.equal(await page.evaluate(() => window.memoFlowDesktop.version), "1.2.11");
+    assert.equal(await page.evaluate(() => window.memoFlowDesktop.version), "1.2.12");
     if (process.env.MEMOFLOW_MSIX_TEST === "1") {
       assert.equal(await page.evaluate(() => window.memoFlowDesktop.isWindowsStore), true);
       await page.getByRole("button", { name: "نسيت كلمة المرور؟", exact: true }).click();
