@@ -38,11 +38,11 @@ jobs:
         run: |
           cp docs/WEB_RELEASE.txt .output/README.txt
           cd .output
-          zip -qr ../MemoFlow-Web-1.2.11.zip .
+          zip -qr ../MemoFlow-Web-1.2.12.zip .
       - uses: actions/upload-artifact@v4
         with:
           name: MemoFlow-Web-Release
-          path: MemoFlow-Web-1.2.11.zip
+          path: MemoFlow-Web-1.2.12.zip
           if-no-files-found: error
       - name: Save UI review images
         if: always()
@@ -154,7 +154,7 @@ jobs:
           MEMOFLOW_DESKTOP_PACKAGED: "1"
         run: bun run test:desktop
       - name: Create Windows download
-        run: Compress-Archive -Path desktop-dist/MemoFlow-win32-x64 -DestinationPath MemoFlow-Windows-1.2.11.zip
+        run: Compress-Archive -Path desktop-dist/MemoFlow-win32-x64 -DestinationPath MemoFlow-Windows-1.2.12.zip
       - name: Build and validate the Microsoft Store MSIX
         run: ./scripts/package-msix.ps1
       - name: Exercise the registered MSIX and its protocol callback
@@ -172,7 +172,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: MemoFlow-Windows-Release
-          path: MemoFlow-Windows-1.2.11.zip
+          path: MemoFlow-Windows-1.2.12.zip
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()

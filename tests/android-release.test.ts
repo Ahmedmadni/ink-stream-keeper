@@ -18,8 +18,8 @@ describe("Android release safeguards", () => {
     }
     expect(gradle).toContain('namespace = "com.ahmedmadni.memoflow"');
     expect(gradle).toContain('applicationId "com.ahmedmadni.memoflow"');
-    expect(gradle).toContain("versionCode 17");
-    expect(gradle).toContain('versionName "1.2.11"');
+    expect(gradle).toContain("versionCode 18");
+    expect(gradle).toContain('versionName "1.2.12"');
     expect(gradle).toContain("throw new GradleException");
     expect(gradle).not.toMatch(/storePassword\s+['"][^$]/);
     expect(gradle).not.toMatch(/keyPassword\s+['"][^$]/);
