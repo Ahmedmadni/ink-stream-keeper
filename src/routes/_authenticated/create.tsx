@@ -1,6 +1,6 @@
 import { pageHead } from "@/lib/page-head";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, NotebookPen, CheckSquare, Loader2, FolderPlus } from "lucide-react";
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { useAddCategory, useAddNote, useAddTask, useCategories } from "@/lib/data";
@@ -47,10 +47,42 @@ function CreatePage() {
             <p className="mt-1 text-sm text-muted-foreground">ابدأ بعنوان وأضف التفاصيل داخلها</p>
           </Link>
         </div>
+      ) : kind === "note" ? (
+        <InstantNote category={category} />
       ) : (
         <CreateForm key={`${kind}:${category ?? ""}`} kind={kind} initialCategory={category} />
       )}
     </AppShell>
+  );
+}
+
+/** Notes open straight onto the paper: no name/category form first. */
+function InstantNote({ category }: { category?: string }) {
+  const addNote = useAddNote();
+  const navigate = useNavigate();
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void (async () => {
+      try {
+        const note = await addNote.mutateAsync({
+          title: "",
+          content: "",
+          categoryId: category ?? null,
+        });
+        await navigate({ to: "/notes/$id", params: { id: note.id }, replace: true });
+      } catch {
+        toast.error("تعذر إنشاء المذكرة. تحقق من الاتصال وحاول مجددًا.");
+        await navigate({ to: "/notes", replace: true });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <p role="status" className="flex items-center gap-2 px-5 text-sm text-muted-foreground">
+      <Loader2 className="size-4 animate-spin" /> جارٍ تجهيز الورقة…
+    </p>
   );
 }
 

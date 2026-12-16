@@ -904,9 +904,9 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         {immersive && group === "text" && activeTextEditor && <div className="mt-1 min-w-0 overflow-x-auto"><CompactToolbar editor={activeTextEditor} onAddAttachment={onAddAttachment} workspace /></div>}
       </header>
 
-      <div data-notebook-dock={docked?"side":"top"} className={docked?"grid min-w-0 grid-cols-[260px_minmax(0,1fr)] items-start gap-3":"min-w-0 space-y-3"}>
+      <div data-notebook-dock={docked?"side":"top"} className={docked?"grid min-w-0 grid-cols-[260px_minmax(0,1fr)] items-start gap-3":"relative min-w-0 space-y-3"}>
       {!focusMode && group === "draw" && (
-        <div className={"min-w-0 max-w-full space-y-2 overflow-x-hidden overflow-y-auto rounded-2xl border border-border bg-card p-3 "+(docked?"max-h-[min(65dvh,600px)]":"max-h-64")} data-pen-panel>
+        <div data-tool-panel className={"min-w-0 max-w-full space-y-2 overflow-x-hidden overflow-y-auto rounded-2xl border border-border bg-card p-3 "+(docked?"max-h-[min(65dvh,600px)]":"max-h-64")} data-pen-panel>
           {activeTransform ? <InkTransformPanel source={activeTransform.source} ids={activeTransform.ids} aspect={aspect}
             remainingBytes={activeTransform.remainingBytes} draft={transformDraft} onDraft={setTransformDraft} dragging={transformDragging}
             onPreview={handleTransformPreview} onApply={applyTransform} onCancel={cancelTransform}/> : <>
@@ -1042,7 +1042,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         </div>
       )}
       <div className="min-w-0 space-y-3" data-notebook-page-column>
-      {!immersive && !focusMode && group === "shapes" && <div className="max-h-64 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3">
+      {!immersive && !focusMode && group === "shapes" && <div data-tool-panel className="max-h-64 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="أشكال الرسم الهندسي">
           {([["line", "خط", Minus], ["arrow", "سهم", ArrowUpRight], ["rectangle", "مستطيل", Square], ["ellipse", "دائرة وبيضاوي", Circle]] as const).map(([key, label, Icon]) =>
             <button type="button" key={key} className={controlCls(shapeTool === key)} aria-pressed={shapeTool === key}
@@ -1057,7 +1057,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         <p className="text-xs text-muted-foreground">اسحب على الورقة لرسم الشكل. يمكنك تحديده وتحريكه أو مسحه من مجموعة الأقلام.</p>
       </div>}
       {!focusMode && group === "stickers" && (
-        <div className="max-h-56 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3 sm:max-h-[22rem]">
+        <div data-tool-panel className="max-h-56 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3 sm:max-h-[22rem]">
           <div className="sticky top-0 z-10 -mt-3 space-y-2 bg-card pb-2 pt-3 before:absolute before:-top-4 before:inset-x-0 before:h-4 before:bg-card before:content-['']">
             <div className="flex items-center justify-between gap-2 text-xs">
               <strong className="font-semibold">مكتبة الملصقات</strong>
@@ -1127,7 +1127,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         </div>
       )}
       {!focusMode && group === "paper" && (
-        <div className="max-h-56 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3 sm:max-h-[22rem]">
+        <div data-tool-panel className="max-h-56 space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3 sm:max-h-[22rem]">
           <div className="flex items-center justify-between gap-2 text-xs">
             <strong className="font-semibold">خلفية الورقة</strong>
             <span className="text-muted-foreground">اسحب المعاينات لعرض بقية الأشكال</span>
@@ -1179,7 +1179,9 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
       )}
 
       {!immersive && !focusMode && group === "text" && activeTextEditor && (
-        <CompactToolbar editor={activeTextEditor} onAddAttachment={onAddAttachment} workspace />
+        <div data-tool-panel className="rounded-2xl border border-border bg-card p-1.5">
+          <CompactToolbar editor={activeTextEditor} onAddAttachment={onAddAttachment} workspace />
+        </div>
       )}
       <div className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-border bg-secondary/40 px-3 py-0.5 text-xs">
         <div className="flex min-w-0 items-center gap-1">

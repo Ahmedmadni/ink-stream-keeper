@@ -98,7 +98,6 @@ function NoteEditor({ note }: { note: Note }) {
   const saveVaultCopy = useAddVaultEntry();
   const [copyDialog,setCopyDialog]=useState(false);
   const { title, content: draft } = snapshot.draft;
-  const cat = categories.find((c) => c.id === note.category_id);
 
   const copyTextOnly=async()=>{
               if (!window.confirm(
@@ -300,18 +299,30 @@ function NoteEditor({ note }: { note: Note }) {
           {note.emoji && <span className="text-xl leading-tight">{note.emoji}</span>}
           <input
             value={title}
+            autoFocus={!title}
             onChange={(e) => controller.edit({ title: e.target.value })}
-            placeholder="بدون عنوان"
+            placeholder="العنوان"
             aria-label="عنوان الملاحظة"
             className="min-w-0 w-full bg-transparent text-[20px] font-semibold leading-tight outline-none placeholder:text-muted-foreground/50"
           />
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          {cat && (
-            <span className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold text-primary">
-              {cat.name}
-            </span>
-          )}
+          <select
+            aria-label="تصنيف المذكرة"
+            value={note.category_id ?? ""}
+            onChange={(e) =>
+              updateNote.mutate({
+                id: note.id,
+                patch: { category_id: e.target.value || null },
+              })
+            }
+            className="min-h-9 rounded-full border border-border bg-card px-3 text-xs font-medium outline-none"
+          >
+            <option value="">بدون تصنيف</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
           <span className="text-xs text-muted-foreground">
             آخر تعديل {formatRelative(tsOf(note.updated_at))}
           </span>
