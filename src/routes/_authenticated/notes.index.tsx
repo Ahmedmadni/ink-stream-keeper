@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Search, Pin, Star, Plus } from "lucide-react";
+import { Search, Pin, Star, Plus, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell, PageHeader } from "@/components/AppShell";
-import { useCategories, useNotes, tsOf } from "@/lib/data";
+import { useAddNote, useCategories, useNotes, tsOf } from "@/lib/data";
 import { LoadingState, ErrorState } from "@/components/feedback";
 import { formatRelative, plainTextExcerpt, plainTextFromHtml } from "@/lib/format";
 import { CategoryBar, CategoryChip } from "@/components/CategoryBar";
@@ -35,6 +36,20 @@ function NotesPage() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const cat = search.cat ?? "all";
+  const addNote = useAddNote();
+  const createNoteNow = async () => {
+    if (addNote.isPending) return;
+    try {
+      const note = await addNote.mutateAsync({
+        title: "",
+        content: "",
+        categoryId: cat === "all" ? null : cat,
+      });
+      await navigate({ to: "/notes/$id", params: { id: note.id } });
+    } catch {
+      toast.error("تعذر إنشاء المذكرة. تحقق من الاتصال وحاول مجددًا.");
+    }
+  };
   const setCat = (v: string) =>
     navigate({ to: "/notes", search: v === "all" ? {} : { cat: v }, replace: true });
 
@@ -82,14 +97,16 @@ function NotesPage() {
       <div className="mt-3 px-4 sm:px-5">
         <CategoryBar
           action={
-            <Button asChild size="icon" className="size-11 shrink-0 rounded-full">
-            <Link
-              to="/create"
-              search={{ kind: "note" }}
+            <Button
+              size="icon"
+              className="size-11 shrink-0 rounded-full"
               aria-label="مذكرة جديدة"
+              disabled={addNote.isPending}
+              onClick={() => void createNoteNow()}
             >
-              <Plus className="size-[22px]" />
-            </Link>
+              {addNote.isPending
+                ? <Loader2 className="size-[22px] animate-spin" />
+                : <Plus className="size-[22px]" />}
             </Button>
           }
         >

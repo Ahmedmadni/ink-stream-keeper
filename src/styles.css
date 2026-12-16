@@ -555,3 +555,12 @@ select:focus-visible {
   color: #667b90;
   opacity: 1;
 }
+
+/* Tool panels float over the paper (top dock) instead of pushing it down. */
+[data-notebook-dock="top"] > [data-tool-panel] {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 30;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+}

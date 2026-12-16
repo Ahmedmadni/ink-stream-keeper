@@ -97,3 +97,29 @@ describe("calm note page", () => {
     expect(workspace).toContain('["paper", "ورق", Layers]');
   });
 });
+
+describe("instant note, paper ready", () => {
+  const read = (rel: string) => readFileSync(join(import.meta.dir, "..", rel), "utf8");
+
+  test("add button creates the note immediately, no name/category form", () => {
+    const list = read("src/routes/_authenticated/notes.index.tsx");
+    expect(list).toContain("createNoteNow");
+    expect(list).toContain('title: ""');
+    expect(list).not.toContain('search={{ kind: "note" }}');
+  });
+
+  test("title is the first line and category is a menu on the note page", () => {
+    const note = read("src/routes/_authenticated/notes.$id.tsx");
+    expect(note).toContain('placeholder="العنوان"');
+    expect(note).toContain('aria-label="تصنيف المذكرة"');
+    expect(note).toContain("بدون تصنيف");
+  });
+
+  test("tool panels float over the paper", () => {
+    const workspace = read("src/features/notebook/NotebookWorkspace.tsx");
+    expect(workspace.match(/data-tool-panel/g)?.length).toBeGreaterThanOrEqual(5);
+    const css = read("src/styles.css");
+    expect(css).toContain('[data-notebook-dock="top"] > [data-tool-panel]');
+    expect(css).toContain("position: absolute");
+  });
+});
