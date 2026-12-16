@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import DOMPurify from "dompurify";
 import type { BlockRendererProps } from "@/lib/engine/blocks";
 import { emit } from "@/lib/engine/block-events";
 
@@ -15,6 +16,8 @@ export function RichTextBlock({ block }: BlockRendererProps<RichTextBlockProps>)
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(text ?? "");
   useEffect(() => { setDraft(text ?? ""); }, [text]);
+  // Block HTML can come from stored/imported content: never render it raw.
+  const safeHtml = useMemo(() => (html ? DOMPurify.sanitize(html) : ""), [html]);
 
   if (onSave) {
     if (editing) {
@@ -37,7 +40,7 @@ export function RichTextBlock({ block }: BlockRendererProps<RichTextBlockProps>)
     );
   }
 
-  if (html) return <div className="prose-mf" dir="rtl" dangerouslySetInnerHTML={{ __html: html }} />;
+  if (html) return <div className="prose-mf" dir="rtl" dangerouslySetInnerHTML={{ __html: safeHtml }} />;
   if (text) return <p className="whitespace-pre-wrap text-sm leading-relaxed">{text}</p>;
   return <p className="text-xs text-muted-foreground">{emptyLabel}</p>;
 }

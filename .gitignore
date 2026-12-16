@@ -45,3 +45,10 @@ desktop-dist/
 *.msix
 *.msixupload
 electron/floating/fonts/
+
+# Secrets and signing material (all platforms)
+.env
+.env.*
+!.env.example
+*.p12
+*.pfx
