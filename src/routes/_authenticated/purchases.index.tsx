@@ -58,7 +58,7 @@ function PurchasesPage() {
       />
 
       {creating ? (
-        <div className="mx-5 mt-3 space-y-2 rounded-2xl bg-card p-4 shadow-card">
+        <div className="mx-4 mt-3 space-y-2 rounded-2xl border border-border bg-card p-4 sm:mx-5">
           <input
             value={title} onChange={(e) => setTitle(e.target.value)}
             placeholder="اسم القائمة (مثال: مشتريات العيد)"
@@ -81,7 +81,7 @@ function PurchasesPage() {
         </div>
       ) : null}
 
-      <div className="mt-4 space-y-3 px-5">
+      <div className="mt-4 space-y-3 px-4 sm:px-5">
         {isLoading ? (
           <>
             <Skeleton className="h-24 w-full" />
@@ -96,14 +96,14 @@ function PurchasesPage() {
             return (
               <Link
                 key={l.id} to="/purchases/$id" params={{ id: l.id }}
-                className="block rounded-2xl bg-card p-4 shadow-card transition-transform active:scale-[0.99]"
+                className="block rounded-2xl border border-border bg-card p-3.5 transition-colors hover:bg-secondary/50"
               >
                 <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
                   <span className="grid size-10 place-items-center rounded-xl bg-success/15 text-success">
                     <ShoppingCart className="size-5" />
                   </span>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-bold">{l.title}</p>
+                    <p className="truncate text-[15px] font-semibold">{l.title}</p>
                     <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                       {s ? `${s.purchased_count}/${s.items_count} عنصر` : "—"}
                       {" · "}
