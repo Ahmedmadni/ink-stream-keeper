@@ -102,7 +102,7 @@ function TasksPage() {
   return (
     <AppShell>
       <PageHeader title="المهام" subtitle="خطوة واحدة في كل مرة" />
-      <div className="space-y-4 px-5">
+      <div className="space-y-4 px-4 sm:px-5">
         <TaskSearch
           search={search}
           onSearch={setSearch}
@@ -113,7 +113,7 @@ function TasksPage() {
         />
         <CategoryBar
           action={
-            <Button asChild size="icon" className="size-11 shrink-0 rounded-lg">
+            <Button asChild size="icon" className="size-11 shrink-0 rounded-full">
             <Link
               to="/create"
               search={{
@@ -122,7 +122,7 @@ function TasksPage() {
               }}
               aria-label="مهمة جديدة"
             >
-              <Plus className="size-6" />
+              <Plus className="size-[22px]" />
             </Link>
             </Button>
           }
@@ -248,7 +248,7 @@ function TasksPage() {
                   <span className="text-xs text-muted-foreground">{group.tasks.length} مهمة</span>
                 </div>
                 <ul
-                  className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
                   aria-label={`بطاقات ${group.name}`}
                 >
                   {group.tasks.map((task) => (
@@ -293,7 +293,7 @@ function TaskCard({
       <DesktopFloatingCard
         card={desktopTaskSnapshot(task, summary)}
         disabled={!summariesReady}
-        className="flex min-h-40 items-start gap-2 rounded-lg border border-border bg-card p-3 transition-colors hover:bg-secondary/50"
+        className="flex min-h-28 items-start gap-2 rounded-2xl border border-border bg-card p-3.5 transition-colors hover:bg-secondary/50"
       >
         <Button
           variant="ghost"
@@ -320,11 +320,11 @@ function TaskCard({
         <Link
           to="/tasks/$id"
           params={{ id: task.id }}
-          className={`flex min-h-32 min-w-0 flex-1 flex-col items-stretch gap-3 rounded-lg py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isDesktop() ? "pe-11" : ""}`}
+          className={`flex min-h-24 min-w-0 flex-1 flex-col items-stretch gap-2 rounded-lg py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isDesktop() ? "pe-11" : ""}`}
         >
           <div className="flex min-w-0 flex-1 flex-col">
             <p
-              className={`line-clamp-2 break-words text-base font-semibold ${task.done ? "text-muted-foreground line-through" : ""}`}
+              className={`line-clamp-2 break-words text-[15px] font-semibold leading-snug ${task.done ? "text-muted-foreground line-through" : ""}`}
             >
               {task.title}
             </p>
@@ -358,11 +358,11 @@ function TaskCard({
               </ul>
             )}
             {task.description && !summary?.items.length && (
-              <p className="mt-2 line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 line-clamp-2 break-words text-[13px] leading-relaxed text-muted-foreground">
                 {task.description}
               </p>
             )}
-            <div className="mt-auto flex flex-wrap items-center gap-2 pt-4 text-xs text-muted-foreground">
+            <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-xs text-muted-foreground">
               {due && (
                 <span className={overdue ? "text-destructive" : ""}>
                   {overdue ? "متأخرة · " : ""}

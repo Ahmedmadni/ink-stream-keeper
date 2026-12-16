@@ -43,7 +43,7 @@ function PlansListPage() {
         }
       />
 
-      <div className="px-5 pt-2">
+      <div className="px-4 pt-2 sm:px-5">
         <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-2">
           <Chip active={filter === "all"} onClick={() => setFilter("all")}>الكل</Chip>
           {PLAN_TYPES.map((t) => (
@@ -52,7 +52,7 @@ function PlansListPage() {
         </div>
       </div>
 
-      <div className="px-5 pt-2">
+      <div className="px-4 pt-2 sm:px-5">
         {isLoading ? (
           <div className="grid place-items-center py-16"><Loader2 className="size-6 animate-spin text-muted-foreground" /></div>
         ) : plans.length === 0 ? (
@@ -66,15 +66,15 @@ function PlansListPage() {
               return (
                 <Link
                   key={p.id} to="/plans/$id" params={{ id: p.id }}
-                  className="block overflow-hidden rounded-2xl bg-card shadow-card transition-transform active:scale-[0.99]"
+                  className="block overflow-hidden rounded-2xl border border-border bg-card transition-colors hover:bg-secondary/50"
                 >
-                  <div className="flex items-start gap-3 p-4">
-                    <div className={`grid size-11 shrink-0 place-items-center rounded-xl ${TONE[def.color] ?? TONE.primary}`}>
+                  <div className="flex items-start gap-3 p-3.5">
+                    <div className={`grid size-10 shrink-0 place-items-center rounded-xl ${TONE[def.color] ?? TONE.primary}`}>
                       <Target className="size-5" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
-                        <h3 className="truncate text-sm font-bold">{p.title}</h3>
+                        <h3 className="truncate text-[15px] font-semibold">{p.title}</h3>
                         <button
                           onClick={(e) => { e.preventDefault(); update.mutate({ id: p.id, patch: { is_favorite: !p.is_favorite } }); }}
                           className="grid size-7 place-items-center rounded-full bg-secondary/60"
@@ -98,7 +98,7 @@ function PlansListPage() {
                           );
                         })()}
                       </div>
-                      {p.objective && <p className="mt-2 line-clamp-2 text-[12px] text-muted-foreground">{p.objective}</p>}
+                      {p.objective && <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-muted-foreground">{p.objective}</p>}
                       <div className="mt-3">
                         <div className="flex items-center justify-between text-[11px] font-bold text-muted-foreground">
                           <span>{s?.stage_done ?? 0}/{s?.stage_count ?? 0} مرحلة · {s?.step_done ?? 0}/{s?.step_count ?? 0} خطوة</span>
