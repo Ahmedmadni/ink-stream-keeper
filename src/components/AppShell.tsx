@@ -116,7 +116,7 @@ export function PageHeader({
   return (
     <header className="flex items-center justify-between gap-3 px-4 pb-4 pt-3 sm:px-5 sm:pb-6 sm:pt-4">
       <div className="min-w-0">
-        <h1 className="break-words text-2xl font-semibold leading-tight sm:text-3xl">{title}</h1>
+        <h1 className="break-words text-[22px] font-semibold leading-tight sm:text-[26px]">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
       </div>
       {action}
