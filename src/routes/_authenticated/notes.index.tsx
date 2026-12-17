@@ -4,6 +4,7 @@ import { Search, Pin, Star, Plus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { useAddNote, useCategories, useNotes, tsOf } from "@/lib/data";
+import { newNoteContent } from "@/features/notebook/model";
 import { LoadingState, ErrorState } from "@/components/feedback";
 import { formatRelative, plainTextExcerpt, plainTextFromHtml } from "@/lib/format";
 import { CategoryBar, CategoryChip } from "@/components/CategoryBar";
@@ -42,7 +43,7 @@ function NotesPage() {
     try {
       const note = await addNote.mutateAsync({
         title: "",
-        content: "",
+        content: newNoteContent(),
         categoryId: cat === "all" ? null : cat,
       });
       await navigate({ to: "/notes/$id", params: { id: note.id } });

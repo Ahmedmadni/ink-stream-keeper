@@ -370,6 +370,15 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     if (!active) return;
     commit({ ...current, pages: current.pages.map((p, i) => i === index ? edit(p) : p) });
   };
+  const autoPaperStarted = useRef(false);
+  useEffect(() => {
+    if (book || fatal || autoPaperStarted.current) return;
+    if (content.replace(/<[^>]*>/g, "").trim()) return; // legacy text keeps its choice
+    autoPaperStarted.current = true;
+    commit(fromLegacyNote(""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book, fatal, content]);
+
   if (fatal) return (
     <div role="alert" className="rounded-2xl border border-destructive bg-destructive/10 p-5 text-sm">
       <p className="font-semibold">{fatal}</p>

@@ -195,6 +195,11 @@ export function createPage(options: Partial<Pick<NotebookPage, "paper" | "size" 
 export function fromLegacyNote(content: string, options: Partial<NotebookPage> = {}): Notebook {
   return { version: 1, pages: [{ ...createPage(options), html: content || "<p></p>" }] };
 }
+
+/** A brand-new note starts as a ready paper page: lined A4, no setup screen. */
+export function newNoteContent(): string {
+  return serializeNotebook(fromLegacyNote(""));
+}
 export function dimensionsMm(size: PaperSize, orientation: NotebookPage["orientation"]) {
   const portrait: Record<PaperSize, [number, number]> = {
     a4: [210, 297], a5: [148, 210], letter: [215.9, 279.4], square: [210, 210],
