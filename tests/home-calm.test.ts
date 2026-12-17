@@ -123,3 +123,21 @@ describe("instant note, paper ready", () => {
     expect(css).toContain("position: absolute");
   });
 });
+
+describe("paper ready instantly, no setup screen", () => {
+  test("new notes are created as a ready lined A4 paper page", async () => {
+    const { newNoteContent, parseNotebook } = await import("../src/features/notebook/model");
+    const book = parseNotebook(newNoteContent());
+    expect(book?.pages).toHaveLength(1);
+    expect(book?.pages[0].paper).toBe("lined");
+    expect(book?.pages[0].size).toBe("a4");
+    const list = readFileSync(join(import.meta.dir, "..", "src/routes/_authenticated/notes.index.tsx"), "utf8");
+    expect(list).toContain("content: newNoteContent()");
+  });
+
+  test("empty notes skip the conversion setup screen", () => {
+    const workspace = readFileSync(join(import.meta.dir, "..", "src/features/notebook/NotebookWorkspace.tsx"), "utf8");
+    expect(workspace).toContain("autoPaperStarted");
+    expect(workspace).toContain('commit(fromLegacyNote(""))');
+  });
+});

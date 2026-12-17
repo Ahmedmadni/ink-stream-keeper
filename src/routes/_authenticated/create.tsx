@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, NotebookPen, CheckSquare, Loader2, FolderPlus } from "lucide-react";
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { useAddCategory, useAddNote, useAddTask, useCategories } from "@/lib/data";
+import { newNoteContent } from "@/features/notebook/model";
 import { createSubItemsFromOutline } from "@/lib/subitems";
 import { toast } from "sonner";
 
@@ -68,7 +69,7 @@ function InstantNote({ category }: { category?: string }) {
       try {
         const note = await addNote.mutateAsync({
           title: "",
-          content: "",
+          content: newNoteContent(),
           categoryId: category ?? null,
         });
         await navigate({ to: "/notes/$id", params: { id: note.id }, replace: true });
@@ -116,7 +117,7 @@ function CreateForm({
           if (kind === "note") {
             const note = await addNote.mutateAsync({
               title: title.trim(),
-              content: "",
+              content: newNoteContent(),
               categoryId: null,
             });
             await navigate({ to: "/notes/$id", params: { id: note.id } });
