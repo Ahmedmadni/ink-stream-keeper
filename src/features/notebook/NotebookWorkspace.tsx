@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type P
 import type { Editor } from "@tiptap/react";
 import {
   BookOpen, Brush, Eraser, FileDown, Layers, PenLine, Plus,
-  ChevronLeft, ChevronRight, Copy, Trash2, Highlighter, Undo2, Redo2, Sticker, MousePointer2, ScanLine, ZoomIn, Shapes, Minus, Square, Circle, ArrowUpRight, Search, ScanText, Scissors, Waypoints, Check, RotateCw, X,
+  ChevronLeft, ChevronRight, Copy, Trash2, Type, Lasso, Highlighter, Undo2, Redo2, Sticker, MousePointer2, ScanLine, ZoomIn, Shapes, Minus, Square, Circle, ArrowUpRight, Search, ScanText, Scissors, Waypoints, Check, RotateCw, X,
 } from "lucide-react";
 import { RichEditor, CompactToolbar } from "@/components/RichEditor";
 import { ToolButton } from "@/components/ToolButton";
@@ -888,6 +888,21 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
             </ToolButton>
           </div>
         </div>
+        {!immersive && focusMode && !transformSession && (
+          <div className="mt-1 flex items-center justify-between gap-0.5 overflow-x-auto border-t border-border px-0.5 pt-1 sm:justify-center sm:gap-2" role="group" aria-label="أدوات الكتابة المباشرة">
+            <ToolButton label="كتابة النص مباشرة" active={group === "text"} aria-pressed={group === "text"}
+              onClick={() => { finish(); cancelTransform(); setSelectedSticker(null); setGroup("text"); }}><Type className="size-4" /></ToolButton>
+            {([
+              ["pen", "قلم مباشر", PenLine], ["highlighter", "مظلل مباشر", Highlighter],
+              ["eraser", "ممحاة مباشرة", Eraser], ["select", "تحديد مباشر", Lasso],
+            ] as const).map(([mode, label, Icon]) => (
+              <ToolButton key={mode} label={label} active={group === "draw" && inkMode === mode} aria-pressed={group === "draw" && inkMode === mode}
+                onClick={() => { finish(); cancelTransform(); setSelectedSticker(null); setGroup("draw"); setInkMode(mode); }}><Icon className="size-4" /></ToolButton>
+            ))}
+            <ToolButton label="تراجع عن الحبر" disabled={!history.current.canUndo(page.id)} onClick={() => historyStep(false)}><Undo2 className="size-4" /></ToolButton>
+            <ToolButton label="إعادة الحبر" disabled={!history.current.canRedo(page.id)} onClick={() => historyStep(true)}><Redo2 className="size-4" /></ToolButton>
+          </div>
+        )}
         {immersive&&<div className="mt-1 flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label="أدوات الكتابة في ملء الشاشة">
           <ToolButton label="كتابة النص بملء الشاشة" active={group==="text"} aria-pressed={group==="text"} onClick={()=>{finish();cancelTransform();setGroup("text");setFocusMode(true);}}><PenLine className="size-4"/></ToolButton>
           {([["pen","قلم ملء الشاشة",PenLine],["highlighter","مظلل ملء الشاشة",Highlighter],["eraser","ممحاة ملء الشاشة",Eraser],["select","تحديد وتحريك ملء الشاشة",MousePointer2]] as const).map(([mode,label,Icon])=><ToolButton key={mode} label={label} active={group==="draw"&&inkMode===mode} aria-pressed={group==="draw"&&inkMode===mode} onClick={()=>{finish();cancelTransform();setGroup("draw");setInkMode(mode);setFocusMode(true);}}><Icon className="size-4"/></ToolButton>)}
