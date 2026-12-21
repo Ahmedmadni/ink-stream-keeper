@@ -281,7 +281,7 @@ async function currentUserId(): Promise<string> {
   return data.user.id;
 }
 
-export function useAddNote() {
+export function useAddNote(expectedUserId?: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (input: {
@@ -292,6 +292,7 @@ export function useAddNote() {
     }): Promise<Note> => {
       requireOnlineForWrite();
       const uid = await currentUserId();
+      if (expectedUserId && uid !== expectedUserId) throw new Error("تغيّر الحساب أثناء إنشاء المذكرة.");
       const { data, error } = await supabase
         .from("notes")
         .insert({
