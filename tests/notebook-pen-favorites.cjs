@@ -48,7 +48,7 @@ async function checkPenFavorites(page,readSaved){
 
   assert.deepEqual(await paths(),before);assert.equal(readSaved(),unchanged);
   await page.reload();await page.getByRole("tab",{name:"صفحة 2",exact:true}).click();
-  await page.getByRole("tab",{name:"أقلام",exact:true}).click();await summary.click();await use(1).click();
+  await page.getByRole("tab",{name:"أقلام",exact:true}).click();await page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true}).click();await summary.click();await use(1).click();
   assert.equal(await width.inputValue(),"10");assert.equal(await page.getByLabel("لون قلم الدفتر",{exact:true}).inputValue(),"#1a2b3c");
   assert.equal(await page.getByLabel("استجابة ضغط القلم",{exact:true}).inputValue(),"0.6");assert.deepEqual(await paths(),before);
   await page.evaluate(({key,otherKey})=>{
@@ -85,6 +85,7 @@ async function checkPenFavorites(page,readSaved){
   await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)||"null")?.pen.width===7,settingsKey);
   await page.reload();await page.getByRole("tab",{name:"صفحة 2",exact:true}).click();
   await page.getByRole("tab",{name:"أقلام",exact:true}).click();
+  await page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true}).click();
   assert.equal(await remember.isChecked(),true);
   assert.equal(await width.inputValue(),"7");assert.equal(await page.getByLabel("لون قلم الدفتر",{exact:true}).inputValue(),"#654321");
   assert.equal(await page.getByLabel("تفعيل عتامة الحبر التجريبية",{exact:true}).isChecked(),false);

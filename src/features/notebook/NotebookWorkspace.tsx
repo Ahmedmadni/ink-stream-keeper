@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import {
   BookOpen, Brush, Eraser, FileDown, Layers, PenLine, Plus,
-  ChevronLeft, ChevronRight, Copy, Trash2, Type, Lasso, Highlighter, Undo2, Redo2, Sticker, MousePointer2, ScanLine, ZoomIn, Shapes, Minus, Square, Circle, ArrowUpRight, Search, ScanText, Scissors, Waypoints, Check, RotateCw, X,
+  ChevronLeft, ChevronRight, Copy, Trash2, Type, Lasso, Highlighter, Undo2, Redo2, Sticker, MousePointer2, ScanLine, ZoomIn, Shapes, Minus, Square, Circle, ArrowUpRight, Search, ScanText, Scissors, Waypoints, Check, RotateCw, X, SlidersHorizontal, PanelRight, PanelTop, Palette,
 } from "lucide-react";
 import { RichEditor, CompactToolbar } from "@/components/RichEditor";
 import { ToolButton } from "@/components/ToolButton";
@@ -43,6 +43,42 @@ import { pageLayout, paperStyle } from "./page-layout";
 import { PaperGuides, PAPER_LABELS, TEXTURE_LABELS, paperTextStyle } from "./PaperGuides";
 import { HandwritingPanel } from "./HandwritingPanel";
 import { recognizedTextPage } from "./handwriting";
+
+/** Native horizontal scrolling keeps touch and trackpad gestures, including in RTL. */
+function DrawingToolStrip({children}: {children: ReactNode}) {
+  const viewport=useRef<HTMLDivElement>(null);
+  const [more,setMore]=useState(false);
+  const [atEnd,setAtEnd]=useState(false);
+  const measure=useCallback(()=>{
+    const el=viewport.current;
+    if(!el?.parentElement || !el.firstElementChild)return;
+    setMore(el.firstElementChild.scrollWidth+4>el.parentElement.clientWidth+1);
+    setAtEnd(Math.abs(el.scrollLeft)>=el.scrollWidth-el.clientWidth-2);
+  },[]);
+  useLayoutEffect(()=>{
+    const el=viewport.current;
+    if(!el?.parentElement || !el.firstElementChild)return;
+    const resize=new ResizeObserver(measure);
+    [el,el.parentElement,el.firstElementChild].forEach(node=>resize.observe(node));
+    measure();
+    return()=>resize.disconnect();
+  },[measure]);
+  return <div role="group" aria-label="أدوات الرسم" className="flex min-w-0 items-center">
+    <div id="notebook-drawing-strip" data-notebook-drawing-strip ref={viewport} onScroll={measure}
+      className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain px-0.5 py-0.5 [scrollbar-width:thin]">
+      <div className="flex w-max flex-nowrap items-center gap-1">{children}</div>
+    </div>
+    {more&&<ToolButton label={atEnd?"العودة لبداية أدوات الرسم":"عرض بقية أدوات الرسم"}
+      aria-controls="notebook-drawing-strip" className="border-s border-border [&_svg]:size-5"
+      onClick={()=>{
+        const el=viewport.current;
+        if(!el)return;
+        const motion=window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth";
+        if(atEnd)el.scrollTo({left:0,behavior:motion});
+        else el.scrollBy({left:-Math.max(44,el.clientWidth-44),behavior:motion});
+      }}>{atEnd?<ChevronRight aria-hidden="true"/>:<ChevronLeft aria-hidden="true"/>}</ToolButton>}
+  </div>;
+}
 
 const SIZE_LABELS = { a4: "A4", a5: "A5", letter: "Letter", square: "مربعة" };
 const TINT_LABELS = { white: "أبيض", ivory: "كريمي", mint: "نعناعي", blue: "أزرق هادئ", rose: "وردي" };
@@ -176,7 +212,12 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   const [immersive,setImmersive]=useState(false);
   const [fullscreenSupported,setFullscreenSupported]=useState(false);
   const immersivePreviousFocus=useRef(true);
-  const [penSettingsOpen,setPenSettingsOpen]=useState(true);
+  const [penSettingsOpen,setPenSettingsOpen]=useState(false);
+  const [inkPaletteOpen,setInkPaletteOpen]=useState(false);
+  const closeInkPalette=()=>{
+    setInkPaletteOpen(false);
+    workspaceRef.current?.querySelector<HTMLButtonElement>("#notebook-palette-toggle")?.focus({preventScroll:true});
+  };
   const [penCalibrationOpen,setPenCalibrationOpen]=useState(false);
   const [dockRequested,setDockRequested]=useState(false);
   const [dockAvailable,setDockAvailable]=useState(false);
@@ -823,6 +864,43 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   };
   const controlCls = (active: boolean) => "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed " +
     (active ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-accent");
+  const drawingStrip=(
+    <DrawingToolStrip>
+      <div className="flex items-center gap-0.5 rounded-xl bg-secondary/45 p-0.5" role="group" aria-label="أوضاع الرسم">
+        {([
+          ["pen", "قلم", PenLine], ["highlighter", "مظلل", Highlighter],
+          ["eraser", "ممحاة", Eraser], ["select", "تحديد وتحريك", MousePointer2],
+        ] as const).map(([mode, label, Icon]) => (
+          <ToolButton key={mode} label={label} active={inkMode === mode} aria-pressed={inkMode === mode}
+            className="[&_svg]:size-5" onClick={() => { finish(); setInkMode(mode); }}><Icon aria-hidden="true" /></ToolButton>
+        ))}
+      </div>
+      <div className="flex items-center gap-0.5" role="group" aria-label="سجل الرسم والتعرف على الخط">
+        <ToolButton label="تراجع الرسم" className="[&_svg]:size-5" disabled={!history.current.canUndo(page.id)}
+          onClick={() => historyStep(false)}><Undo2 aria-hidden="true" /></ToolButton>
+        <ToolButton label="إعادة الرسم" className="[&_svg]:size-5" disabled={!history.current.canRedo(page.id)}
+          onClick={() => historyStep(true)}><Redo2 aria-hidden="true" /></ToolButton>
+        <ToolButton label="تحسين الخط والتعرف العربي" aria-description="ميزة تجريبية" className="[&_svg]:size-5"
+          onClick={() => { finish(); setRecognitionSource({ page: bookRef.current!.pages[index], selection: new Set(selection) }); }}><ScanText aria-hidden="true" /></ToolButton>
+      </div>
+      <div className="flex shrink-0 items-center gap-1" role="group" aria-label="إعدادات وألوان الرسم">
+        {dockAvailable && <ToolButton label="لوحة أدوات جانبية" aria-pressed={dockRequested}
+          className="[&_svg]:size-5 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+          onClick={() => { finish(); setDockRequested(v => !v); }}>
+          {dockRequested ? <PanelTop aria-hidden="true" /> : <PanelRight aria-hidden="true" />}
+        </ToolButton>}
+        <ToolButton label={penSettingsOpen ? "طي إعدادات القلم" : "إظهار إعدادات القلم"}
+          aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings"
+          className="[&_svg]:size-5 aria-expanded:bg-accent aria-expanded:text-accent-foreground"
+          onClick={() => { finish(); setPenCalibrationOpen(false); setPenSettingsOpen(v => !v); }}><SlidersHorizontal aria-hidden="true" /></ToolButton>
+        <ToolButton id="notebook-palette-toggle" label={inkMode==="highlighter"?"فتح باليتة ألوان المظلل":"فتح باليتة ألوان القلم"}
+          aria-expanded={inkPaletteOpen} aria-controls="notebook-inline-palette"
+          className="[&_svg]:size-5 aria-expanded:bg-accent aria-expanded:text-accent-foreground"
+          onClick={()=>setInkPaletteOpen(v=>!v)}><Palette aria-hidden="true"/></ToolButton>
+      </div>
+    </DrawingToolStrip>
+  );
+  const drawDetailsOpen=docked||!!activeTransform||penSettingsOpen||inkPaletteOpen||inkMode==="eraser"||inkMode==="select"||inkMode==="nodes";
   return (
     <section ref={workspaceRef} data-notebook-immersive={immersive?"true":"false"} className={"min-w-0 w-full max-w-full space-y-3 "+(immersive?"h-full overflow-y-auto overscroll-contain bg-background p-2 safe-x":"")} aria-label="دفتر المذكرة متعدد الصفحات"
       onKeyDown={(event) => {
@@ -926,39 +1004,22 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           <label className="flex shrink-0 items-center gap-2 text-xs">السمك<input type="range" aria-label="سمك الشكل في ملء الشاشة" min={1} max={10} value={penWidth} onChange={e=>{finish();setPenWidth(Number(e.target.value));}} className="w-24 accent-primary"/><output className="w-6 tabular-nums">{penWidth}</output></label>
         </div>}
         {immersive && group === "text" && activeTextEditor && <div className="mt-1 min-w-0 overflow-x-auto"><CompactToolbar editor={activeTextEditor} onAddAttachment={onAddAttachment} workspace /></div>}
+        {!focusMode&&group==="draw"&&!activeTransform&&!docked&&
+          <div className="mt-1 border-t border-border pt-1">{drawingStrip}</div>}
       </header>
 
-      <div data-notebook-dock={docked?"side":"top"} className={docked?"grid min-w-0 grid-cols-[260px_minmax(0,1fr)] items-start gap-3":"relative min-w-0 space-y-3"}>
+      <div data-notebook-dock={docked?"side":"top"} className={docked?"grid min-w-0 grid-cols-[260px_minmax(0,1fr)] items-start gap-3":"min-w-0 space-y-2"}>
       {!focusMode && group === "draw" && (
-        <div data-tool-panel className={"min-w-0 max-w-full space-y-2 overflow-x-hidden overflow-y-auto rounded-2xl border border-border bg-card p-3 "+(docked?"max-h-[min(65dvh,600px)]":"max-h-64")} data-pen-panel>
+        <div data-pen-panel hidden={!drawDetailsOpen} className="min-w-0 max-w-full space-y-2 rounded-2xl border border-border bg-card p-2">
           {activeTransform ? <InkTransformPanel source={activeTransform.source} ids={activeTransform.ids} aspect={aspect}
             remainingBytes={activeTransform.remainingBytes} draft={transformDraft} onDraft={setTransformDraft} dragging={transformDragging}
             onPreview={handleTransformPreview} onApply={applyTransform} onCancel={cancelTransform}/> : <>
-          <div className={"flex min-w-0 max-w-full gap-2 "+(penSettingsOpen?"flex-wrap":"overflow-x-auto [&>button]:shrink-0")} role="group" aria-label="أدوات الرسم">
-            <button type="button" className={controlCls(false)} aria-label="تحسين الخط والتعرف العربي"
-              onClick={() => { finish(); setRecognitionSource({ page: bookRef.current!.pages[index], selection: new Set(selection) }); }}>
-              <ScanText className="size-4"/>تعرف عربي · تجريبي
-            </button>
-            <button type="button" className={controlCls(inkMode === "pen")}
-              aria-pressed={inkMode === "pen"} onClick={() => { finish(); setInkMode("pen"); }}><PenLine className="size-4"/>قلم</button>
-            <button type="button" className={controlCls(inkMode === "highlighter")}
-              aria-pressed={inkMode === "highlighter"} onClick={() => { finish(); setInkMode("highlighter"); }}><Highlighter className="size-4"/>مظلل</button>
-            <button type="button" className={controlCls(inkMode === "eraser")}
-              aria-pressed={inkMode === "eraser"} onClick={() => { finish(); setInkMode("eraser"); }}><Eraser className="size-4"/>ممحاة</button>
-            <button type="button" className={controlCls(inkMode === "select")}
-              aria-pressed={inkMode === "select"} onClick={() => { finish(); setInkMode("select"); }}><MousePointer2 className="size-4"/>تحديد وتحريك</button>
-            <button type="button" className={controlCls(false)} aria-label="تراجع الرسم"
-              disabled={!history.current.canUndo(page.id)} onClick={() => historyStep(false)}><Undo2 className="size-4"/>تراجع</button>
-            <button type="button" className={controlCls(false)} aria-label="إعادة الرسم"
-              disabled={!history.current.canRedo(page.id)} onClick={() => historyStep(true)}><Redo2 className="size-4"/>إعادة</button>
-          </div>
-          {dockAvailable&&<button type="button" aria-label="لوحة أدوات جانبية" aria-pressed={dockRequested} className={controlCls(dockRequested)+" w-full"} onClick={()=>{finish();setDockRequested(v=>!v);}}><Layers className="size-4"/>{dockRequested?"إرجاع الأدوات للأعلى":"عرض الأدوات بجانب الورقة"}</button>}
-          <div className="flex items-center justify-between gap-2">
-            <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenCalibrationOpen(false);setPenSettingsOpen(v=>!v);}}>
-              <Brush className="size-4" aria-hidden="true"/>{penSettingsOpen?"طي إعدادات القلم":"إعدادات القلم"}
-            </button>
-            <div className="flex shrink-0 items-center gap-1"><InkColorPalette key={(preferenceScope??"local")+":"+(inkMode==="highlighter"?"marker":"pen")} scope={preferenceScope} tool={inkMode==="highlighter"?"highlighter":"pen"} value={inkMode==="highlighter"?markerColor:penColor} onChange={color=>{finish();if(inkMode==="highlighter")setMarkerColor(color);else setPenColor(color);}}/></div>
-          </div>
+          {docked&&drawingStrip}
+          <InkColorPalette key={(preferenceScope??"local")+":"+(inkMode==="highlighter"?"marker":"pen")} scope={preferenceScope}
+            open={inkPaletteOpen} onClose={closeInkPalette} tool={inkMode==="highlighter"?"highlighter":"pen"}
+            value={inkMode==="highlighter"?markerColor:penColor} onChange={color=>{finish();if(inkMode==="highlighter")setMarkerColor(color);else setPenColor(color);}}/>
+          <div id="notebook-pen-settings" hidden={!penSettingsOpen}
+            className="max-h-[min(40dvh,22rem)] space-y-2 overflow-y-auto rounded-xl border border-border p-2">
           {penSettingsOpen&&<div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="خصائص القلم الأساسية">
             <label className="flex items-center gap-2">{inkMode==="highlighter"?"لون المظلل":"لون القلم"}
               <input type="color" aria-label={inkMode==="highlighter"?"لون المظلل":"لون قلم الدفتر"} value={inkMode==="highlighter"?markerColor:penColor} onChange={e=>{finish();if(inkMode==="highlighter")setMarkerColor(e.target.value);else setPenColor(e.target.value);}} />
@@ -973,7 +1034,6 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
               تنعيم المسارات الجديدة
             </label>
           </div>}
-          <div id="notebook-pen-settings" hidden={!penSettingsOpen} className={penSettingsOpen?"space-y-2":"hidden"}>
           {preferenceScope&&<div className="rounded-xl border border-border p-2 text-xs">
             <label className="flex min-h-11 items-center gap-2"><input type="checkbox" aria-label="تذكر إعدادات أدوات الكتابة" checked={rememberTools} onChange={e=>toggleRememberTools(e.target.checked)}/>تذكّر إعدادات أدوات الكتابة على هذا الجهاز</label>
             <p className="text-muted-foreground">يستعيد اللون والسمك والخامة والضغط والمظلل والممحاة للحساب الحالي. لا يحفظ إذن الشفافية التجريبية.</p>
@@ -1029,6 +1089,11 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
             onResponse={value=>{finish();setSensitivity(value);setPressureEnabled(true);}}/>}
           <InkOpacityControls enabled={opacityEnabled} onEnabled={v=>{finish();setOpacityEnabled(v);if(!v){setPenOpacity(1);setHighlighterOpacity(.34);}}}
             pen={penOpacity} highlighter={highlighterOpacity} penColor={penColor} markerColor={markerColor} onPen={v=>{finish();setPenOpacity(v);}} onHighlighter={v=>{finish();setHighlighterOpacity(v);}}/>
+          <p className="text-xs leading-6 text-muted-foreground">
+            عند تركيز مساحة الرسم: P قلم، E ممحاة، V تحديد، H مظلل.
+            الضغط يعمل مع الأقلام التي ترسل بيانات ضغط. اختر للممحاة مسح مقطع أو ضربة كاملة، وكلاهما قابل للتراجع.
+            للتحديد اسحب إطارًا حول الرسم، ثم اسحب أي خط محدد لتحريكه. تنعيم المسار لا يتعرف على الحروف العربية.
+          </p>
           </div>
           {inkMode === "eraser" && <div className="space-y-2 rounded-xl bg-secondary/50 p-3">
             <label className="flex flex-wrap items-center gap-2 text-sm">عرض الممحاة<input type="range" aria-label="عرض ممحاة المسارات" min={6} max={60} value={eraserWidth} onChange={(e)=>setEraserWidth(Number(e.target.value))}/></label>
@@ -1057,11 +1122,6 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
             onInsert={insertNode}
             onDelete={removeNode}
             onReset={() => { applySelectedEdit(resetInkGeometry); }} onDone={() => { finish(); setInkMode("select"); }}/>}
-          {penSettingsOpen&&<p className="text-xs leading-6 text-muted-foreground">
-            عند تركيز مساحة الرسم: P قلم، E ممحاة، V تحديد، H مظلل.
-            الضغط يعمل مع الأقلام التي ترسل بيانات ضغط. اختر للممحاة مسح مقطع أو ضربة كاملة، وكلاهما قابل للتراجع.
-            للتحديد اسحب إطارًا حول الرسم، ثم اسحب أي خط محدد لتحريكه. تنعيم المسار لا يتعرف على الحروف العربية.
-          </p>}
           </>}
         </div>
       )}

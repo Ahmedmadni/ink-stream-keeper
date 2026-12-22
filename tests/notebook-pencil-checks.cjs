@@ -1,6 +1,8 @@
 const assert=require("node:assert/strict");
 async function drawPencil(page){
   await page.getByRole("tab",{name:"أقلام",exact:true}).click();
+  const settings=page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true});
+  if(await settings.count())await settings.click();
   await page.getByRole("button",{name:"قلم رصاص",exact:true}).click();
   const canvas=page.getByRole("img",{name:"مساحة الرسم بالقلم",exact:true}), marks=canvas.locator("path[data-stroke-id]");
   const before=await marks.count();await canvas.scrollIntoViewIfNeeded();
@@ -30,6 +32,6 @@ async function checkPencil(page,artifacts,readSaved){
   const restored=page.locator('[data-notebook-paper] path[data-ink-brush="pencil"]');
   assert.equal(await restored.getAttribute("d"),cut);assert.equal(await definitions().count(),1);
   await page.screenshot({path:artifacts+"/notebook-pencil-reloaded.png"});
-  await page.getByRole("tab",{name:"أقلام",exact:true}).click();await page.getByRole("button",{name:"قلم سلس",exact:true}).click();
+  await page.getByRole("tab",{name:"أقلام",exact:true}).click();await page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true}).click();await page.getByRole("button",{name:"قلم سلس",exact:true}).click();
 }
 module.exports={checkPencil,drawPencil};

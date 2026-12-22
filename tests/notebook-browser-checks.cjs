@@ -51,6 +51,7 @@ async function checkInk(page) {
   assert.equal(await marks.count(), 2);
   assert.notEqual(await marks.last().getAttribute("fill"), "none", "stylus pressure produces an outline");
   // The same real pen input path must drive the transient calibration diagnostic.
+  await page.getByRole("button", { name: "إظهار إعدادات القلم", exact: true }).click();
   const calibrationToggle = page.getByRole("button", { name: "اختبار ومعايرة ضغط القلم", exact: true });
   assert.equal(await calibrationToggle.isVisible(), true, "main notebook exposes the shared stylus calibration tool");
   await calibrationToggle.click();

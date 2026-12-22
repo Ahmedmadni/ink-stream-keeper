@@ -115,12 +115,11 @@ describe("instant note, paper ready", () => {
     expect(note).toContain("بدون تصنيف");
   });
 
-  test("tool panels float over the paper", () => {
+  test("the notebook drawing tools are in the editor layout, not a floating panel", () => {
     const workspace = read("src/features/notebook/NotebookWorkspace.tsx");
-    expect(workspace.match(/data-tool-panel/g)?.length).toBeGreaterThanOrEqual(5);
-    const css = read("src/styles.css");
-    expect(css).toContain('[data-notebook-dock="top"] > [data-tool-panel]');
-    expect(css).toContain("position: absolute");
+    expect(workspace).toContain("data-notebook-drawing-strip");
+    expect(workspace).toContain("flex-nowrap");
+    expect(read("src/styles.css")).not.toContain('[data-notebook-dock="top"] > [data-tool-panel]');
   });
 });
 
