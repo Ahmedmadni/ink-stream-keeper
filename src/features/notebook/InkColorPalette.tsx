@@ -1,10 +1,9 @@
 import {useEffect,useState} from "react";
 import {PreciseInkColor} from "./PreciseInkColor";
-import {Palette,Check,Star,Trash2} from "lucide-react";
-import {Popover,PopoverContent,PopoverTrigger} from "@/components/ui/popover";
+import {Check,Star,Trash2} from "lucide-react";
 import {INK_COLOR_FAMILIES,inkShades,normalizeInkColor,readRecentInkColors,rememberInkColor,clearRecentInkColors,recentInkKey,readFavoriteInkColors,updateFavoriteInkColor,clearFavoriteInkColors,favoriteInkKey,FAVORITE_INK_LIMIT} from "./ink-colors";
-export function InkColorPalette({scope,value,onChange,tool="pen"}:{scope?:string;value:string;onChange:(color:string)=>void;tool?:"pen"|"highlighter"}){
- const [open,setOpen]=useState(false),[family,setFamily]=useState(0),[recent,setRecent]=useState<string[]>([]),[error,setError]=useState(false);
+export function InkColorPalette({scope,value,onChange,open,onClose,tool="pen"}:{scope?:string;value:string;onChange:(color:string)=>void;open:boolean;onClose:()=>void;tool?:"pen"|"highlighter"}){
+ const [family,setFamily]=useState(0),[recent,setRecent]=useState<string[]>([]),[error,setError]=useState(false);
  const [precise,setPrecise]=useState(false);
  const [favorites,setFavorites]=useState<string[]>([]),[favoriteError,setFavoriteError]=useState(""),[removeMode,setRemoveMode]=useState(false);
  useEffect(()=>{
@@ -32,11 +31,14 @@ export function InkColorPalette({scope,value,onChange,tool="pen"}:{scope?:string
   const next=normalizeInkColor(color);onChange(next);
   if(scope){try{setRecent(rememberInkColor(window.localStorage,scope,next));setError(false);}catch{setError(true);}}
   else setRecent(old=>[next,...old.filter(c=>c!==next)].slice(0,12));
-  setPrecise(false);setOpen(false);
+  onClose();
  };
  const swatch=(color:string,label:string)=> <button key={label+color} type="button" title={label+" "+color} aria-label={label+" "+color} aria-pressed={value.toLowerCase()===color} onClick={()=>choose(color)} className="grid size-11 shrink-0 place-items-center rounded-lg border border-border" style={{backgroundColor:color}}>{value.toLowerCase()===color&&<Check className="size-5 rounded-full bg-white p-0.5 text-black"/>}</button>;
- return <Popover open={open} onOpenChange={v=>{setOpen(v);if(!v){setRemoveMode(false);setPrecise(false);}}}><PopoverTrigger asChild><button type="button" aria-label={tool==="highlighter"?"فتح باليتة ألوان المظلل":"فتح باليتة ألوان القلم"} title="باليتة الألوان" className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-background"><Palette className="size-5"/></button></PopoverTrigger>
- <PopoverContent side="top" align="end" className="w-[320px] max-w-[calc(100vw-24px)] max-h-[min(420px,75dvh)] overflow-y-auto p-3" dir="rtl">
+ useEffect(()=>{if(!open){setRemoveMode(false);setPrecise(false);}},[open]);
+ return <section id="notebook-inline-palette" hidden={!open}
+ aria-label={tool==="highlighter"?"باليتة ألوان المظلل":"باليتة ألوان القلم"}
+ className="max-h-[min(40dvh,22rem)] overflow-y-auto rounded-xl border border-border bg-background p-2"
+ onKeyDown={event=>{if(event.key==="Escape"){event.stopPropagation();onClose();}}}>
  <p className="mb-2 text-sm font-semibold">{tool==="highlighter"?"باليتة ألوان المظلل":"باليتة ألوان القلم"}</p>
  <button type="button" aria-expanded={precise} onClick={()=>setPrecise(v=>!v)} className="min-h-11 rounded-lg border border-border px-2 text-xs">تحرير اللون الدقيق · HEX / RGB</button>
  {precise&&<PreciseInkColor value={value} onApply={choose} onCancel={()=>setPrecise(false)}/> }
@@ -56,5 +58,5 @@ export function InkColorPalette({scope,value,onChange,tool="pen"}:{scope?:string
  {error&&<p role="alert" className="my-2 text-xs text-destructive">تعذر قراءة أو حفظ الألوان الأخيرة. اختيار اللون ما زال متاحًا.</p>}
  {!!scope&&(recent.length>0||error)&&<button type="button" className="mt-2 min-h-11 text-xs underline" onClick={()=>{try{clearRecentInkColors(window.localStorage,scope);setRecent([]);setError(false);}catch{setError(true);}}}>مسح الألوان الأخيرة</button>}
  <p className="mt-2 text-xs text-muted-foreground">تُطبق الألوان على الكتابة الجديدة فقط.</p>
- </PopoverContent></Popover>;
+ </section>;
 }
