@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type P
 import type { Editor } from "@tiptap/react";
 import {
   BookOpen, Brush, Eraser, FileDown, Layers, PenLine, Plus,
-  ChevronLeft, ChevronRight, Copy, Trash2, Type, Lasso, Highlighter, Undo2, Redo2, Sticker, MousePointer2, ScanLine, ZoomIn, Shapes, Minus, Square, Circle, ArrowUpRight, Search, ScanText, Scissors, Waypoints, Check, RotateCw, X,
+  ChevronLeft, ChevronRight, Copy, Trash2, Type, Lasso, Highlighter, Undo2, Redo2, Sticker, MousePointer2, ScanLine, ZoomIn, Shapes, Minus, Square, Circle, ArrowUpRight, Search, ScanText, Scissors, Waypoints, Check, RotateCw, X, SlidersHorizontal, PanelRight, PanelTop,
 } from "lucide-react";
 import { RichEditor, CompactToolbar } from "@/components/RichEditor";
 import { ToolButton } from "@/components/ToolButton";
@@ -934,30 +934,36 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           {activeTransform ? <InkTransformPanel source={activeTransform.source} ids={activeTransform.ids} aspect={aspect}
             remainingBytes={activeTransform.remainingBytes} draft={transformDraft} onDraft={setTransformDraft} dragging={transformDragging}
             onPreview={handleTransformPreview} onApply={applyTransform} onCancel={cancelTransform}/> : <>
-          <div className={"flex min-w-0 max-w-full gap-2 "+(penSettingsOpen?"flex-wrap":"overflow-x-auto [&>button]:shrink-0")} role="group" aria-label="أدوات الرسم">
-            <button type="button" className={controlCls(false)} aria-label="تحسين الخط والتعرف العربي"
-              onClick={() => { finish(); setRecognitionSource({ page: bookRef.current!.pages[index], selection: new Set(selection) }); }}>
-              <ScanText className="size-4"/>تعرف عربي · تجريبي
-            </button>
-            <button type="button" className={controlCls(inkMode === "pen")}
-              aria-pressed={inkMode === "pen"} onClick={() => { finish(); setInkMode("pen"); }}><PenLine className="size-4"/>قلم</button>
-            <button type="button" className={controlCls(inkMode === "highlighter")}
-              aria-pressed={inkMode === "highlighter"} onClick={() => { finish(); setInkMode("highlighter"); }}><Highlighter className="size-4"/>مظلل</button>
-            <button type="button" className={controlCls(inkMode === "eraser")}
-              aria-pressed={inkMode === "eraser"} onClick={() => { finish(); setInkMode("eraser"); }}><Eraser className="size-4"/>ممحاة</button>
-            <button type="button" className={controlCls(inkMode === "select")}
-              aria-pressed={inkMode === "select"} onClick={() => { finish(); setInkMode("select"); }}><MousePointer2 className="size-4"/>تحديد وتحريك</button>
-            <button type="button" className={controlCls(false)} aria-label="تراجع الرسم"
-              disabled={!history.current.canUndo(page.id)} onClick={() => historyStep(false)}><Undo2 className="size-4"/>تراجع</button>
-            <button type="button" className={controlCls(false)} aria-label="إعادة الرسم"
-              disabled={!history.current.canRedo(page.id)} onClick={() => historyStep(true)}><Redo2 className="size-4"/>إعادة</button>
-          </div>
-          {dockAvailable&&<button type="button" aria-label="لوحة أدوات جانبية" aria-pressed={dockRequested} className={controlCls(dockRequested)+" w-full"} onClick={()=>{finish();setDockRequested(v=>!v);}}><Layers className="size-4"/>{dockRequested?"إرجاع الأدوات للأعلى":"عرض الأدوات بجانب الورقة"}</button>}
-          <div className="flex items-center justify-between gap-2">
-            <button type="button" aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings" aria-label={penSettingsOpen?"طي إعدادات القلم":"إظهار إعدادات القلم"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold" onClick={()=>{finish();setPenCalibrationOpen(false);setPenSettingsOpen(v=>!v);}}>
-              <Brush className="size-4" aria-hidden="true"/>{penSettingsOpen?"طي إعدادات القلم":"إعدادات القلم"}
-            </button>
-            <div className="flex shrink-0 items-center gap-1"><InkColorPalette key={(preferenceScope??"local")+":"+(inkMode==="highlighter"?"marker":"pen")} scope={preferenceScope} tool={inkMode==="highlighter"?"highlighter":"pen"} value={inkMode==="highlighter"?markerColor:penColor} onChange={color=>{finish();if(inkMode==="highlighter")setMarkerColor(color);else setPenColor(color);}}/></div>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="أدوات الرسم">
+            <div className="flex items-center gap-0.5 rounded-xl bg-secondary/45 p-0.5" role="group" aria-label="أوضاع الرسم">
+              {([
+                ["pen", "قلم", PenLine], ["highlighter", "مظلل", Highlighter],
+                ["eraser", "ممحاة", Eraser], ["select", "تحديد وتحريك", MousePointer2],
+              ] as const).map(([mode, label, Icon]) => (
+                <ToolButton key={mode} label={label} active={inkMode === mode} aria-pressed={inkMode === mode}
+                  className="[&_svg]:size-5" onClick={() => { finish(); setInkMode(mode); }}><Icon aria-hidden="true" /></ToolButton>
+              ))}
+            </div>
+            <div className="flex items-center gap-0.5" role="group" aria-label="سجل الرسم والتعرف على الخط">
+              <ToolButton label="تراجع الرسم" className="[&_svg]:size-5" disabled={!history.current.canUndo(page.id)}
+                onClick={() => historyStep(false)}><Undo2 aria-hidden="true" /></ToolButton>
+              <ToolButton label="إعادة الرسم" className="[&_svg]:size-5" disabled={!history.current.canRedo(page.id)}
+                onClick={() => historyStep(true)}><Redo2 aria-hidden="true" /></ToolButton>
+              <ToolButton label="تحسين الخط والتعرف العربي" aria-description="ميزة تجريبية" className="[&_svg]:size-5"
+                onClick={() => { finish(); setRecognitionSource({ page: bookRef.current!.pages[index], selection: new Set(selection) }); }}><ScanText aria-hidden="true" /></ToolButton>
+            </div>
+            <div className="ms-auto flex items-center gap-1" role="group" aria-label="إعدادات وألوان الرسم">
+              {dockAvailable && <ToolButton label="لوحة أدوات جانبية" aria-pressed={dockRequested}
+                className="[&_svg]:size-5 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+                onClick={() => { finish(); setDockRequested(v => !v); }}>
+                {dockRequested ? <PanelTop aria-hidden="true" /> : <PanelRight aria-hidden="true" />}
+              </ToolButton>}
+              <ToolButton label={penSettingsOpen ? "طي إعدادات القلم" : "إظهار إعدادات القلم"}
+                aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings"
+                className="[&_svg]:size-5 aria-expanded:bg-accent aria-expanded:text-accent-foreground"
+                onClick={() => { finish(); setPenCalibrationOpen(false); setPenSettingsOpen(v => !v); }}><SlidersHorizontal aria-hidden="true" /></ToolButton>
+              <InkColorPalette key={(preferenceScope??"local")+":"+(inkMode==="highlighter"?"marker":"pen")} scope={preferenceScope} tool={inkMode==="highlighter"?"highlighter":"pen"} value={inkMode==="highlighter"?markerColor:penColor} onChange={color=>{finish();if(inkMode==="highlighter")setMarkerColor(color);else setPenColor(color);}}/>
+            </div>
           </div>
           {penSettingsOpen&&<div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="خصائص القلم الأساسية">
             <label className="flex items-center gap-2">{inkMode==="highlighter"?"لون المظلل":"لون القلم"}
