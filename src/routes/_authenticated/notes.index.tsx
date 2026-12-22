@@ -1,16 +1,41 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { Search, Pin, Star, Plus, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Search, Pin, Star, Plus, Loader2, Grid2X2, List, BookOpen, LayoutTemplate, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { useAddNote, useCategories, useNotes, tsOf } from "@/lib/data";
-import { newNoteContent } from "@/features/notebook/model";
+import { createPage, newNoteContent, serializeNotebook, type PaperType } from "@/features/notebook/model";
 import { LoadingState, ErrorState } from "@/components/feedback";
 import { formatRelative, plainTextExcerpt, plainTextFromHtml } from "@/lib/format";
 import { CategoryBar, CategoryChip } from "@/components/CategoryBar";
 import { DesktopNoteCard } from "@/components/DesktopNoteCard";
 import { isDesktop } from "@/services/desktop";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+
+const templates = [
+  { paper: "lined", title: "مسطّر", hint: "للمحاضرات والكتابة اليومية" },
+  { paper: "plain", title: "أبيض", hint: "للرسم والأفكار الحرة" },
+  { paper: "grid", title: "مربعات", hint: "للحساب والمخططات" },
+  { paper: "dots", title: "نقاط", hint: "لليوميات وتنظيم الأفكار" },
+  { paper: "cornell", title: "كورنيل", hint: "للمراجعة والتلخيص" },
+  { paper: "weekly", title: "مخطط أسبوعي", hint: "للمهام والمواعيد" },
+] as const satisfies ReadonlyArray<{ paper: PaperType; title: string; hint: string }>;
+
+type SortOrder = "recent" | "title";
+const titleOrder = new Intl.Collator("ar", { numeric: true, sensitivity: "base" });
+
+function PaperCover({ paper = "lined", children }: { paper?: PaperType; children?: ReactNode }) {
+  const grid = "linear-gradient(to right,#c3d9eb 1px,transparent 1px),linear-gradient(#c3d9eb 1px,transparent 1px)";
+  const lines = "linear-gradient(transparent 13px,#c3d9eb 13px 14px)";
+  return (
+    <div aria-hidden="true" className="relative overflow-hidden rounded-t-lg bg-[#fdfbf6] text-[#27364a]"
+      style={{ backgroundImage: paper === "grid" || paper === "weekly" ? grid : paper === "dots" ? "radial-gradient(#a7bdd0 1px,transparent 1px)" : paper === "plain" ? undefined : lines, backgroundSize: paper === "weekly" ? "24px 30px" : "14px 14px" }}>
+      {paper === "cornell" && <span className="absolute inset-y-0 start-1/4 border-s border-[#c3d9eb]" />}
+      {children}
+    </div>
+  );
+}
 
 export const Route = createFileRoute("/_authenticated/notes/")({
   validateSearch: (search: Record<string, unknown>): { cat?: string } => ({
@@ -26,29 +51,83 @@ export const Route = createFileRoute("/_authenticated/notes/")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: NotesPage,
+  component: ScopedNotesPage,
 });
 
-function NotesPage() {
+function ScopedNotesPage() {
+  const { user } = Route.useRouteContext();
+  return <NotesPage key={user.id} userId={user.id} />;
+}
+
+function NotesPage({ userId }: { userId: string }) {
   const notesQuery = useNotes();
   const { data: notes = [] } = notesQuery;
   const { data: categories = [] } = useCategories();
   const search = Route.useSearch();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [sort, setSort] = useState<SortOrder>("recent");
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importStatus, setImportStatus] = useState("");
+  const [importError, setImportError] = useState("");
+  const importController = useRef<AbortController | null>(null);
+  const creating = useRef(false);
+  useEffect(() => () => importController.current?.abort(), []);
   const cat = search.cat ?? "all";
-  const addNote = useAddNote();
-  const createNoteNow = async () => {
-    if (addNote.isPending) return;
+  const addNote = useAddNote(userId);
+  const createNoteNow = async (paper: PaperType = "lined") => {
+    if (addNote.isPending || importController.current || creating.current) return;
+    creating.current = true;
     try {
-      const note = await addNote.mutateAsync({
-        title: "",
-        content: newNoteContent(),
-        categoryId: cat === "all" ? null : cat,
+      const draft = { title: "", content: newNoteContent(), categoryId: cat === "all" ? null : cat };
+      if (paper !== "lined") draft.content = serializeNotebook({
+        version: 1, pages: [createPage({ paper, tint: paper === "plain" ? "white" : "ivory" })],
       });
+      const note = await addNote.mutateAsync(draft);
+      setTemplateOpen(false);
       await navigate({ to: "/notes/$id", params: { id: note.id } });
     } catch {
       toast.error("تعذر إنشاء المذكرة. تحقق من الاتصال وحاول مجددًا.");
+    } finally {
+      creating.current = false;
+    }
+  };
+  const importFile = async (file: File) => {
+    if (importController.current || addNote.isPending || creating.current) return;
+    const controller = new AbortController();
+    importController.current = controller;
+    let saving = false;
+    setImportError("");
+    setImportStatus("جارٍ تجهيز الملف…");
+    try {
+      const { importPdfAsNotebook } = await import("@/features/notebook/pdf-import");
+      const content = await importPdfAsNotebook(file, controller.signal, (done, count) => setImportStatus(`تجهيز الصفحات: ${done} من ${count}`));
+      controller.signal.throwIfAborted();
+      saving = true;
+      setImportStatus("جارٍ حفظ المذكرة…");
+      const note = await addNote.mutateAsync({
+        title: file.name.replace(/\.pdf$/i, "").trim().slice(0, 160) || "مستند PDF",
+        content,
+        categoryId: cat === "all" ? null : cat,
+      });
+      if (!controller.signal.aborted) {
+        setImportOpen(false);
+        await navigate({ to: "/notes/$id", params: { id: note.id } });
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setImportError(saving ? "تعذر حفظ المذكرة. تحقق من الاتصال ثم افحص المكتبة قبل إعادة المحاولة. ملفك الأصلي كما هو."
+          : error instanceof Error && /[\u0600-\u06ff]/.test(error.message) ? error.message
+          : "تعذرت قراءة الملف. تأكد أنه صالح وغير محمي بكلمة مرور.");
+      }
+    } finally {
+      if (importController.current === controller) {
+        importController.current = null;
+        setImportStatus("");
+      }
     }
   };
   const setCat = (v: string) =>
@@ -70,57 +149,92 @@ function NotesPage() {
     const s = q.trim().toLowerCase();
     return notes
       .filter((n) => (cat === "all" ? true : n.category_id === cat))
+      .filter((n) => !favoritesOnly || n.favorite)
       .filter((n) => !s || (searchText.get(n.id) ?? "").includes(s))
       .sort(
         (a, b) =>
-          Number(!!b.pinned) - Number(!!a.pinned) || tsOf(b.updated_at) - tsOf(a.updated_at),
+          Number(!!b.pinned) - Number(!!a.pinned) ||
+          (sort === "title" ? titleOrder.compare(a.title || "بدون عنوان", b.title || "بدون عنوان") : 0) ||
+          tsOf(b.updated_at) - tsOf(a.updated_at),
       );
-  }, [notes, q, cat, searchText]);
+  }, [notes, q, cat, searchText, favoritesOnly, sort]);
 
   return (
     <AppShell>
-      <PageHeader title="المذكرات" subtitle={`${filtered.length} مذكرة`} />
+      <PageHeader title="المذكرات" subtitle="مكتبة الدفاتر" />
 
-      <div className="px-4 sm:px-5">
-        <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5">
-          <Search className="size-5 shrink-0 text-muted-foreground" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            aria-label="بحث في المذكرات"
-            type="search"
-            placeholder="بحث..."
-            className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
+      <div className="space-y-3 px-4 sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button className="min-h-11 rounded-xl" onClick={() => void createNoteNow()} disabled={addNote.isPending}>
+            {addNote.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} مذكرة جديدة
+          </Button>
+          <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
+            <DialogTrigger asChild><Button variant="outline" className="min-h-11 rounded-xl" disabled={addNote.isPending}>
+              <LayoutTemplate className="size-4" /> قوالب الورق
+            </Button></DialogTrigger>
+            <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl" dir="rtl">
+              <DialogHeader className="ps-8 !text-start">
+                <DialogTitle>اختر ورق المذكرة</DialogTitle>
+                <DialogDescription>تبدأ مذكرة جديدة بالقالب المختار، من غير تغيير مذكراتك الموجودة.</DialogDescription>
+              </DialogHeader>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {templates.map(({ paper, title, hint }) => <button type="button" key={paper} aria-label={`قالب ${title}`} disabled={addNote.isPending}
+                  onClick={() => void createNoteNow(paper)} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card text-start hover:border-primary focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50">
+                  <PaperCover paper={paper}><div className="h-20" /></PaperCover>
+                  <span className="block p-2"><strong className="block text-sm">{title}</strong><span className="block text-xs text-muted-foreground">{hint}</span></span>
+                </button>)}
+              </div>
+            </DialogContent>
+          </Dialog>
+          <Dialog open={importOpen} onOpenChange={(open) => {
+            if (!open && addNote.isPending) return;
+            if (!open) importController.current?.abort();
+            setImportOpen(open);
+            setImportError("");
+          }}>
+            <DialogTrigger asChild><Button variant="outline" className="min-h-11 rounded-xl" disabled={addNote.isPending}>
+              <FileUp className="size-4" /> استيراد PDF
+            </Button></DialogTrigger>
+            <DialogContent className="w-[calc(100%-2rem)] rounded-2xl" dir="rtl">
+              <DialogHeader className="ps-8 !text-start">
+                <DialogTitle>استيراد PDF للكتابة عليه</DialogTitle>
+                <DialogDescription>تُحوّل الصفحات على جهازك إلى صور داخل مذكرة جديدة تحفظ في MemoFlow. حتى 8 صفحات و8 ميجابايت. لا تُنقل الروابط ولا يبقى نص الملف قابلاً للتحديد.</DialogDescription>
+              </DialogHeader>
+              <label className="text-sm font-medium" htmlFor="notes-pdf-import">ملف PDF</label>
+              <input id="notes-pdf-import" type="file" accept="application/pdf,.pdf" disabled={!!importStatus}
+                className="min-h-11 w-full min-w-0 rounded-xl border border-border px-2 py-2 text-sm file:me-2"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void importFile(file);
+                }} />
+              {importStatus && <p role="status" className="text-sm text-muted-foreground">{importStatus}</p>}
+              {importError && <p role="alert" className="text-sm text-destructive">{importError}</p>}
+            </DialogContent>
+          </Dialog>
         </div>
-      </div>
-
-      <div className="mt-3 px-4 sm:px-5">
-        <CategoryBar
-          action={
-            <Button
-              size="icon"
-              className="size-11 shrink-0 rounded-full"
-              aria-label="مذكرة جديدة"
-              disabled={addNote.isPending}
-              onClick={() => void createNoteNow()}
-            >
-              {addNote.isPending
-                ? <Loader2 className="size-[22px] animate-spin" />
-                : <Plus className="size-[22px]" />}
-            </Button>
-          }
-        >
-          <CategoryChip active={cat === "all"} onClick={() => setCat("all")} label="الكل" />
-          {categories.map((c) => (
-            <CategoryChip
-              key={c.id}
-              active={cat === c.id}
-              onClick={() => setCat(c.id)}
-              label={c.name}
-            />
-          ))}
+        <div className="flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5">
+          <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث في المذكرات" type="search"
+            placeholder="بحث في العناوين والمحتوى..." className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+        </div>
+        <CategoryBar action={null}>
+          <CategoryChip active={cat === "all"} onClick={() => void setCat("all")} label="كل التصنيفات" />
+          {categories.map((c) => <CategoryChip key={c.id} active={cat === c.id} onClick={() => void setCat(c.id)} label={c.name} />)}
         </CategoryBar>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border py-2" role="group" aria-label="عرض مكتبة المذكرات">
+          <Button type="button" variant={favoritesOnly ? "secondary" : "ghost"} className="min-h-11 px-2.5" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((v) => !v)}>
+            <Star className={favoritesOnly ? "size-4 fill-warning text-warning" : "size-4"} /> المفضلة
+          </Button>
+          <div className="flex min-w-0 items-center gap-1">
+            <select aria-label="ترتيب المذكرات" value={sort} onChange={(e) => setSort(e.target.value === "title" ? "title" : "recent")} className="min-h-11 rounded-lg border border-border bg-card px-2 text-xs">
+              <option value="recent">آخر تعديل</option><option value="title">العنوان</option>
+            </select>
+            <Button type="button" size="icon" variant={layout === "grid" ? "secondary" : "ghost"} className="size-11" aria-label="عرض الشبكة" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")}><Grid2X2 /></Button>
+            <Button type="button" size="icon" variant={layout === "list" ? "secondary" : "ghost"} className="size-11" aria-label="عرض القائمة" aria-pressed={layout === "list"} onClick={() => setLayout("list")}><List /></Button>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground" role="status">{filtered.length} مذكرة</p>
       </div>
 
       {notesQuery.isPending && notesQuery.fetchStatus === "paused" && (
@@ -138,10 +252,10 @@ function NotesPage() {
           }}
         />
       )}
-      <div className="mt-4 grid grid-cols-1 gap-3 px-4 sm:grid-cols-2 sm:px-5" aria-label="بطاقات المذكرات">
+      <div className={`mt-3 grid gap-3 px-4 sm:px-5 ${layout === "grid" ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-1"}`} aria-label="بطاقات المذكرات">
         {!notesQuery.isPending && !notesQuery.isError && filtered.length === 0 && (
           <div className="col-span-full py-8 text-center text-sm text-muted-foreground">
-            لا توجد ملاحظات مطابقة.
+            {favoritesOnly ? "لا توجد مذكرات مفضلة مطابقة." : "لا توجد مذكرات مطابقة."}
           </div>
         )}
         {filtered.map((n) => {
@@ -152,29 +266,25 @@ function NotesPage() {
                 draggable={false}
                 to="/notes/$id"
                 params={{ id: n.id }}
-                className="group relative flex h-full min-h-32 flex-col rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-secondary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group relative flex h-full min-h-32 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-ring"
               >
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <div className={`flex items-start gap-2 ${isDesktop() ? "pe-11" : ""}`}>
-                    <h3 className="line-clamp-2 min-w-0 flex-1 break-words text-[15px] font-semibold leading-snug">
-                      {n.emoji ? `${n.emoji} ` : ""}
-                      {n.title || "بدون عنوان"}
-                    </h3>
-                    {n.favorite && <Star className="mt-0.5 size-4 shrink-0 fill-warning text-warning" />}
-                    {n.pinned && <Pin aria-label="مثبتة" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                {layout === "grid" && <PaperCover>
+                  <div className="flex aspect-[4/3] items-center justify-center bg-gradient-to-br from-white/70 to-white/10 p-4">
+                    <BookOpen className="size-8 text-[#456585] transition-transform group-hover:scale-105" />
                   </div>
-                  <p className="mt-1.5 line-clamp-2 break-words text-[13px] leading-relaxed text-muted-foreground">
-                    {plainTextExcerpt(n.content ?? "", 180) || "ملاحظة فارغة"}
-                  </p>
-                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
-                    {c && (
-                      <span className="max-w-full break-words text-xs text-muted-foreground">
-                        {c.name}
-                      </span>
-                    )}
-                    <span className="text-xs text-muted-foreground">
-                      {formatRelative(tsOf(n.updated_at))}
-                    </span>
+                </PaperCover>}
+                <div className="flex min-w-0 flex-1 flex-col p-3">
+                  <div className={`flex items-start gap-1.5 ${isDesktop() && layout === "list" ? "pe-11" : ""}`}>
+                    <h3 className="line-clamp-2 min-w-0 flex-1 break-words text-[15px] font-semibold leading-snug">
+                      {n.emoji ? `${n.emoji} ` : ""}{n.title || "بدون عنوان"}
+                    </h3>
+                    {n.favorite && <Star aria-label="مفضلة" className="size-4 shrink-0 fill-warning text-warning" />}
+                    {n.pinned && <Pin aria-label="مثبتة" className="size-4 shrink-0 text-muted-foreground" />}
+                  </div>
+                  {layout === "list" && <p className="mt-1 line-clamp-2 break-words text-[13px] leading-relaxed text-muted-foreground">{plainTextExcerpt(n.content ?? "", 180) || "ملاحظة فارغة"}</p>}
+                  <div className="mt-auto flex flex-wrap gap-x-2 gap-y-1 pt-2 text-xs text-muted-foreground">
+                    {c && <span className="max-w-full break-words">{c.name}</span>}
+                    <span>{formatRelative(tsOf(n.updated_at))}</span>
                   </div>
                 </div>
               </Link>

@@ -51,6 +51,33 @@ let serverNote = {
   created_at: "2026-10-11T00:00:00Z",
   updated_at: "2026-10-11T00:00:00Z",
 };
+const created = [];
+const favorite = { ...serverNote, id: "note-favorite", favorite: true, title: "دفتر المراجعة", content: "<p>مراجعة محاضرة الاقتصاد</p>" };
+function twoPagePdf() {
+  const streams = [
+    "0.12 0.4 0.7 rg 20 165 160 50 re f 0 0 0 rg BT /F1 16 Tf 20 260 Td (Study notes) Tj ET",
+    "0.8 0.2 0.2 rg 30 80 100 50 re f 0 0 0 rg BT /F1 16 Tf 30 160 Td (Page two) Tj ET",
+  ];
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Resources << /Font << /F1 7 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
+    ...streams.map((stream) => `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`),
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object, i) => {
+    const offset = pdf.length;
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  return Buffer.from(pdf + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+const decodeNotebook = (content) => JSON.parse(Buffer.from(/data-json="([^"]+)/.exec(content)[1], "base64").toString());
 let revision = 0;
 const nextTime = () => new Date(Date.UTC(2026, 9, 11, 0, 0, ++revision)).toISOString();
 const patchCalls = [];
@@ -128,12 +155,23 @@ const until = async (predicate) => {
         if (table === "profiles")
           return route.fulfill({ json: { id: user.id, display_name: "أحمد", theme: "light" } });
         if (table === "notes") {
+          if (request.method() === "POST") {
+            const note = { ...serverNote, ...request.postDataJSON(), pinned: false, id: `note-created-${created.length + 1}` };
+            created.push(note);
+            return route.fulfill({ json: note });
+          }
           if (request.method() === "PATCH") {
             const patch = request.postDataJSON();
             patchCalls.push({ patch, expected: parsed.searchParams.get("updated_at") });
             assert.equal(parsed.searchParams.get("user_id"), `eq.${user.id}`);
             if (mode === "hold" && patchCalls.length === 1) await firstResponse;
             if (mode === "fail") return route.abort("failed");
+            const createdNote = created.find((note) => `eq.${note.id}` === parsed.searchParams.get("id"));
+            if (createdNote) {
+              if (parsed.searchParams.get("updated_at") !== `eq.${createdNote.updated_at}`) return route.fulfill({ json: null });
+              Object.assign(createdNote, patch, { updated_at: nextTime() });
+              return route.fulfill({ json: { title: createdNote.title, content: createdNote.content, updated_at: createdNote.updated_at } });
+            }
             if (parsed.searchParams.get("updated_at") !== `eq.${serverNote.updated_at}`)
               return route.fulfill({ json: null });
             serverNote = { ...serverNote, ...patch, updated_at: nextTime() };
@@ -145,7 +183,9 @@ const until = async (predicate) => {
               },
             });
           }
-          return route.fulfill({ json: parsed.searchParams.has("id") ? serverNote : [serverNote] });
+          const id = parsed.searchParams.get("id")?.slice(3);
+          const list = [serverNote, favorite, ...created];
+          return route.fulfill({ json: id ? list.find((n) => n.id === id) ?? null : list });
         }
         return route.fulfill({ json: [] });
       }
@@ -256,6 +296,80 @@ const until = async (predicate) => {
     assert.equal(new URL(page.url()).pathname, "/notes/note-a");
     assert.equal(await editor.innerText(), "نص يبقى ظاهرًا عند امتلاء التخزين");
     assert.deepEqual(errors, []);
+
+    // Use a fresh page so the previous quota and unload fixtures aren't reused.
+    page = await context.newPage();
+    page.on("pageerror", (error) => errors.push(error.message));
+    mode = "ok";
+    await page.goto(baseUrl + "/notes");
+    const search = page.getByRole("searchbox", { name: "بحث في المذكرات" });
+    const cards = page.getByRole("link").filter({ has: page.getByRole("heading", { name: "دفتر المراجعة" }) });
+    await cards.waitFor();
+    await page.screenshot({ path: resolve(artifacts, "freenotes-library-mobile.png") });
+    await page.getByRole("button", { name: "عرض القائمة" }).click();
+    assert.equal(await page.getByText("مراجعة محاضرة الاقتصاد", { exact: true }).count(), 1);
+    await page.getByRole("button", { name: "المفضلة", exact: true }).click();
+    await page.getByText("1 مذكرة", { exact: true }).waitFor();
+    await search.fill("اقتصاد");
+    assert.equal(await cards.count(), 1);
+    await search.fill("شيء لا يطابق");
+    await page.getByText("لا توجد مذكرات مفضلة مطابقة.", { exact: true }).waitFor();
+    await search.fill("");
+    await page.getByRole("button", { name: "المفضلة", exact: true }).click();
+    await page.getByRole("button", { name: "قوالب الورق" }).click();
+    await page.screenshot({ path: resolve(artifacts, "freenotes-templates-mobile.png"), animations: "disabled" });
+    await page.getByRole("button", { name: "قالب نقاط" }).click();
+    await page.waitForURL("**/notes/note-created-1");
+    await page.locator('[data-notebook-paper="dots"]').waitFor();
+    assert.equal(decodeNotebook(created[0].content).pages[0].paper, "dots");
+    await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
+    await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
+    const input = page.getByLabel("ملف PDF", { exact: true });
+    await input.setInputFiles({ name: "invalid.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
+    await page.getByText("الملف المختار ليس PDF صالحًا.", { exact: true }).waitFor();
+    assert.equal(created.length, 1);
+    await input.setInputFiles({ name: "ورقة دراسة.pdf", mimeType: "application/pdf", buffer: twoPagePdf() });
+    await page.waitForURL("**/notes/note-created-2");
+    const images = decodeNotebook(created[1].content).pages;
+    assert.equal(created[1].title, "ورقة دراسة");
+    assert.deepEqual(images.map((p) => p.orientation), ["portrait", "landscape"]);
+    const image = page.getByAltText("صفحة PDF 1", { exact: true });
+    await image.waitFor();
+    assert.ok(await image.evaluate(async (img) => { await img.decode(); return img.naturalWidth > 100; }));
+    assert.equal(await page.getByText(/النص يتجاوز مساحة هذه الورقة/).count(), 0);
+    const hasDarkText = await image.evaluate((img) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const context = canvas.getContext("2d");
+      context.drawImage(img, 0, 0);
+      const { data } = context.getImageData(0, 0, canvas.width, Math.floor(canvas.height / 5));
+      return data.some((red, index) => index % 4 === 0 && red < 95 && data[index + 1] < 95 && data[index + 2] < 95);
+    });
+    assert.ok(hasDarkText, "unembedded standard font survives rasterization");
+    await page.getByRole("button", { name: "مظلل مباشر" }).click();
+    const drawing = page.getByRole("img", { name: "مساحة الرسم بالقلم" });
+    await drawing.waitFor();
+    await drawing.scrollIntoViewIfNeeded();
+    const box = await drawing.boundingBox();
+    await page.mouse.move(box.x + box.width * .22, box.y + box.height * .30);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * .73, box.y + box.height * .32, { steps: 10 });
+    await page.mouse.up();
+    await page.getByText("تم الحفظ في الخادم", { exact: true }).waitFor();
+    assert.equal(decodeNotebook(created[1].content).pages[0].strokes[0].tool, "highlighter");
+    assert.equal(await page.getByRole("button", { name: "مظلل مباشر" }).getAttribute("aria-pressed"), "true");
+    await page.screenshot({ path: resolve(artifacts, "freenotes-editor-mobile.png"), animations: "disabled" });
+    await page.getByRole("button", { name: "الصفحة التالية" }).click();
+    await page.getByAltText("صفحة PDF 2", { exact: true }).waitFor();
+    assert.equal(await page.getByText(/النص يتجاوز مساحة هذه الورقة/).count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.screenshot({ path: resolve(artifacts, "freenotes-editor-desktop.png"), animations: "disabled" });
+    await page.reload();
+    await page.getByAltText("صفحة PDF 1", { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    console.log("PASS: Freenotes-inspired library, templates, invalid PDF rejection, two-page raster import, editor toolbar, pagination, responsive layout, and reopen.");
     console.log(
       "PASS: note editor — serialized delayed writes, newer input retained, failed write/reload/retry, conflict/reload/explicit resolution, metadata CAS retry, identity guard, quota warning.",
     );
