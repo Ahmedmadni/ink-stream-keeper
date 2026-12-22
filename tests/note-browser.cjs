@@ -347,6 +347,62 @@ const until = async (predicate) => {
       return data.some((red, index) => index % 4 === 0 && red < 95 && data[index + 1] < 95 && data[index + 2] < 95);
     });
     assert.ok(hasDarkText, "unembedded standard font survives rasterization");
+    const focus = page.getByRole("button", { name: "وضع التركيز", exact: true });
+    await page.getByRole("button", { name: "مظلل مباشر", exact: true }).click();
+    await focus.click();
+    const toolbar = page.getByRole("group", { name: "أدوات الرسم", exact: true });
+    const tool = (name) => toolbar.getByRole("button", { name, exact: true });
+    const assertIconLayout = async (width) => {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await toolbar.evaluate((el) => {
+        const region = el.getBoundingClientRect();
+        return getComputedStyle(el).direction === "rtl" &&
+          [...el.querySelectorAll("button")].every((button) => {
+            const box = button.getBoundingClientRect();
+            return !button.textContent.trim() && button.querySelector("svg") &&
+              box.width >= 44 && box.height >= 44 &&
+              box.left >= region.left - 1 && box.right <= region.right + 1;
+          });
+      }), `icon-only tools fit in RTL at ${width}px with 44px touch targets`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      assert.ok((await tool("قلم").boundingBox()).x > (await tool("تحديد وتحريك").boundingBox()).x);
+    };
+    await assertIconLayout(320);
+    assert.ok(await tool("تراجع الرسم").isDisabled());
+    assert.ok(await tool("إعادة الرسم").isDisabled());
+    for (const mode of ["قلم", "مظلل", "ممحاة", "تحديد وتحريك", "قلم"]) {
+      await tool(mode).click();
+      assert.equal(await tool(mode).getAttribute("aria-pressed"), "true");
+      assert.equal(await toolbar.locator('button[aria-pressed="true"]').count(), 1);
+    }
+    await tool("تحديد وتحريك").focus();
+    await page.getByRole("tooltip", { name: "تحديد وتحريك" }).waitFor();
+    await page.keyboard.press("Escape");
+    await tool("طي إعدادات القلم").click();
+    assert.equal(await tool("إظهار إعدادات القلم").getAttribute("aria-expanded"), "false");
+    await tool("إظهار إعدادات القلم").press("Enter");
+    assert.equal(await tool("طي إعدادات القلم").getAttribute("aria-expanded"), "true");
+    await tool("فتح باليتة ألوان القلم").click();
+    await page.getByRole("group", { name: "عائلات ألوان القلم" }).waitFor();
+    await page.keyboard.press("Escape");
+    await tool("ممحاة").click();
+    await page.mouse.move(2, 2);
+    await page.screenshot({ path: resolve(artifacts, "notebook-toolbar-320.png"), animations: "disabled" });
+    await assertIconLayout(390);
+    await page.screenshot({ path: resolve(artifacts, "notebook-toolbar-390.png"), animations: "disabled" });
+    await assertIconLayout(1280);
+    assert.ok(Math.abs((await tool("قلم").boundingBox()).y - (await tool("تحسين الخط والتعرف العربي").boundingBox()).y) < 4,
+      "wide toolbar fits the seven drawing and history actions on one row");
+    await page.screenshot({ path: resolve(artifacts, "notebook-toolbar-wide.png"), animations: "disabled" });
+    const dock = tool("لوحة أدوات جانبية");
+    await dock.click();
+    assert.equal(await dock.getAttribute("aria-pressed"), "true");
+    await page.locator('[data-notebook-dock="side"]').waitFor();
+    await assertIconLayout(1280);
+    await page.screenshot({ path: resolve(artifacts, "notebook-toolbar-side.png"), animations: "disabled" });
+    await dock.click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await focus.click();
     await page.getByRole("button", { name: "مظلل مباشر" }).click();
     const drawing = page.getByRole("img", { name: "مساحة الرسم بالقلم" });
     await drawing.waitFor();
