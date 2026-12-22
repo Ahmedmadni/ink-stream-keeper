@@ -1,6 +1,9 @@
 const assert=require("node:assert/strict");
 async function drawStationaryDot(page){
-  await page.getByRole("tab",{name:"أقلام",exact:true}).click();await page.getByRole("button",{name:"قلم سلس",exact:true}).click();
+  await page.getByRole("tab",{name:"أقلام",exact:true}).click();
+  const settings=page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true});
+  if(await settings.count())await settings.click();
+  await page.getByRole("button",{name:"قلم سلس",exact:true}).click();
   await page.getByRole("button",{name:"ضغط متوازن",exact:true}).click();
   const canvas=page.getByRole("img",{name:"مساحة الرسم بالقلم",exact:true}),marks=canvas.locator("path[data-stroke-id]");
   const count=await marks.count();await canvas.scrollIntoViewIfNeeded();
@@ -31,6 +34,7 @@ async function checkStationaryPen(page,readSaved){
   const b=await path().boundingBox();await page.mouse.click(b.x+b.width/2,b.y+b.height/2);
   assert.equal(await path().count(),0);assert.equal(await page.locator('[data-notebook-paper] path[data-stroke-id]').count(),count);
   await page.getByRole("button",{name:"تراجع سريع",exact:true}).click();assert.equal(await path().getAttribute("d"),d);
+  await page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true}).click();
   await page.getByRole("button",{name:"قلم سلس",exact:true}).click();
 }
 function assertStationaryPdf(pdf,path){

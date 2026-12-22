@@ -35,7 +35,11 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   await openPalette();await page.getByRole("button",{name:"تحرير المفضلة",exact:true}).click();
   await page.getByRole("button",{name:"إزالة لون مفضل #123abc",exact:true}).click();
   assert.equal(await page.getByRole("button",{name:"إزالة لون مفضل #123abc",exact:true}).count(),0);
-  await page.keyboard.press("Escape");await colorInput.fill(priorColor);
+  const palette = page.getByRole("region", { name: "باليتة ألوان القلم", exact: true });
+  await palette.getByRole("button", { name: "درجات أزرق", exact: true }).focus();
+  await page.keyboard.press("Escape");
+  await palette.waitFor({ state: "hidden" });
+  await colorInput.fill(priorColor);
   assert.equal(readSaved(),priorContent,"palette preferences must not change notebook content");
 
   const penPanel=page.locator("[data-pen-panel]");
@@ -60,7 +64,7 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   const fullHeight=(await penPanel.boundingBox()).height;
   const initialWidth=await page.getByLabel("سمك قلم الدفتر",{exact:true}).inputValue();
   await page.getByRole("button",{name:"طي إعدادات القلم",exact:true}).click();
-  assert.ok((await penPanel.boundingBox()).height<fullHeight,"compact settings leave more tablet workspace");
+  assert.ok(((await penPanel.boundingBox())?.height??0)<fullHeight,"compact settings leave more tablet workspace");
   assert.equal(await page.getByRole("button",{name:"قلم سلس",exact:true}).isVisible(),false);
   assert.ok(await page.getByRole("button",{name:"قلم",exact:true}).isVisible());
   assert.ok(await page.getByLabel("لون قلم الدفتر",{exact:true}).isVisible());
@@ -158,6 +162,7 @@ async function checkStudioSpace(page, artifacts, readSaved) {
   await page.reload();await page.getByRole("tab",{name:"صفحة 2",exact:true}).click();assert.equal(await ink.first().getAttribute("d"),d);assert.equal(await ink.first().getAttribute("opacity"),"0.65");
   assert.ok(await page.locator('[data-notebook-paper] [aria-label="ملصق fl-stethoscope"] svg path').count()>0);
   await page.getByRole("tab",{name:"أقلام",exact:true}).click();
+  await page.getByRole("button",{name:"إظهار إعدادات القلم",exact:true}).click();
   const preview=page.getByRole("img",{name:"معاينة توضيحية لاستجابة الضغط",exact:true}).locator("path");
   const balanced=await preview.getAttribute("d");
   await page.getByRole("button",{name:"ضغط خفيف",exact:true}).click();

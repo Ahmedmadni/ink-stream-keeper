@@ -352,54 +352,112 @@ const until = async (predicate) => {
     await focus.click();
     const toolbar = page.getByRole("group", { name: "أدوات الرسم", exact: true });
     const tool = (name) => toolbar.getByRole("button", { name, exact: true });
-    const assertIconLayout = async (width) => {
+    const strip = toolbar.locator("[data-notebook-drawing-strip]");
+    const assertIconLayout = async (width, mustScroll) => {
       await page.setViewportSize({ width, height: 900 });
-      assert.ok(await toolbar.evaluate((el) => {
-        const region = el.getBoundingClientRect();
-        return getComputedStyle(el).direction === "rtl" &&
-          [...el.querySelectorAll("button")].every((button) => {
-            const box = button.getBoundingClientRect();
-            return !button.textContent.trim() && button.querySelector("svg") &&
-              box.width >= 44 && box.height >= 44 &&
-              box.left >= region.left - 1 && box.right <= region.right + 1;
-          });
-      }), `icon-only tools fit in RTL at ${width}px with 44px touch targets`);
+      const layout = await strip.evaluate((el) => {
+        const buttons = [...el.querySelectorAll("button")];
+        const center = (button) => { const box = button.getBoundingClientRect(); return box.y + box.height / 2; };
+        return {
+          direction: getComputedStyle(el).direction,
+          oneRow: buttons.every((button) => Math.abs(center(button) - center(buttons[0])) < 2),
+          iconTargets: buttons.every((button) => !button.textContent.trim() && button.querySelector("svg") &&
+            button.offsetWidth >= 44 && button.offsetHeight >= 44 && button.getAttribute("aria-label")),
+          scrolls: el.scrollWidth > el.clientWidth + 2,
+        };
+      });
+      assert.deepEqual(layout, { direction: "rtl", oneRow: true, iconTargets: true, scrolls: mustScroll },
+        `single icon row with 44px targets at ${width}px`);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       assert.ok((await tool("قلم").boundingBox()).x > (await tool("تحديد وتحريك").boundingBox()).x);
     };
-    await assertIconLayout(320);
+    const panel = page.locator("[data-pen-panel]");
+    const paper = page.locator("[data-notebook-page-column]");
+    const assertInFlow = async () => {
+      const stripHeader = strip.locator("xpath=ancestor::header");
+      const paperTop = (await paper.boundingBox()).y;
+      assert.equal(await stripHeader.count(), 1, "drawing strip is part of the editor header");
+      if (await panel.isVisible()) {
+        assert.equal(await panel.evaluate((el) => getComputedStyle(el).position), "static");
+        const details = await panel.boundingBox();
+        assert.ok(details.y + details.height <= paperTop + 1, "expanded controls do not overlay the paper");
+      }
+    };
+    await assertIconLayout(320, true);
+    await assertInFlow();
+    await tool("قلم").click();
+    assert.equal(await tool("إظهار إعدادات القلم").getAttribute("aria-expanded"), "false");
     assert.ok(await tool("تراجع الرسم").isDisabled());
     assert.ok(await tool("إعادة الرسم").isDisabled());
-    for (const mode of ["قلم", "مظلل", "ممحاة", "تحديد وتحريك", "قلم"]) {
-      await tool(mode).click();
-      assert.equal(await tool(mode).getAttribute("aria-pressed"), "true");
-      assert.equal(await toolbar.locator('button[aria-pressed="true"]').count(), 1);
-    }
-    await tool("تحديد وتحريك").focus();
-    await page.getByRole("tooltip", { name: "تحديد وتحريك" }).waitFor();
-    await page.keyboard.press("Escape");
-    await tool("طي إعدادات القلم").click();
-    assert.equal(await tool("إظهار إعدادات القلم").getAttribute("aria-expanded"), "false");
-    await tool("إظهار إعدادات القلم").press("Enter");
-    assert.equal(await tool("طي إعدادات القلم").getAttribute("aria-expanded"), "true");
-    await tool("فتح باليتة ألوان القلم").click();
-    await page.getByRole("group", { name: "عائلات ألوان القلم" }).waitFor();
-    await page.keyboard.press("Escape");
-    await tool("ممحاة").click();
+    await page.evaluate(() => window.scrollTo(0, 0));
     await page.mouse.move(2, 2);
-    await page.screenshot({ path: resolve(artifacts, "notebook-toolbar-320.png"), animations: "disabled" });
-    await assertIconLayout(390);
-    await page.screenshot({ path: resolve(artifacts, "notebook-toolbar-390.png"), animations: "disabled" });
-    await assertIconLayout(1280);
-    assert.ok(Math.abs((await tool("قلم").boundingBox()).y - (await tool("تحسين الخط والتعرف العربي").boundingBox()).y) < 4,
-      "wide toolbar fits the seven drawing and history actions on one row");
-    await page.screenshot({ path: resolve(artifacts, "notebook-toolbar-wide.png"), animations: "disabled" });
+    await page.screenshot({ path: resolve(artifacts, "notebook-strip-320.png"), animations: "disabled" });
+    await assertIconLayout(390, true);
+    await page.screenshot({ path: resolve(artifacts, "notebook-strip-390-start.png"), animations: "disabled" });
+    const clipped = (el) => {
+      const button = el.getBoundingClientRect(), rail = el.closest("[data-notebook-drawing-strip]").getBoundingClientRect();
+      return button.left < rail.left + 1 || button.right > rail.right - 1;
+    };
+    const palette = tool("فتح باليتة ألوان القلم");
+    assert.ok(await palette.evaluate(clipped), "palette starts beyond the visible portion at 390px");
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    const hit = await strip.boundingBox();
+    const swipe = async (from, to) => {
+      const y = Math.round(hit.y + hit.height / 2), x = (ratio) => Math.round(hit.x + hit.width * ratio);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x(from), y }] });
+      for (let i = 1; i <= 9; i++) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x(from + (to - from) * i / 9), y }] });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    await swipe(.14, .91);
+    await tool("العودة لبداية أدوات الرسم").waitFor({ timeout: 5000 });
+    assert.ok(!(await palette.evaluate(clipped)), "a native RTL swipe reveals the palette icon");
+    assert.equal(await palette.getAttribute("aria-expanded"), "false", "a swipe does not activate a control");
+    await page.screenshot({ path: resolve(artifacts, "notebook-strip-390-swiped.png"), animations: "disabled" });
+    await swipe(.91, .14);
+    await page.waitForFunction(() => Math.abs(document.querySelector("[data-notebook-drawing-strip]").scrollLeft) < 2);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await cdp.detach();
+    const pen = tool("قلم");
+    await page.getByRole("button", { name: "تصدير صفحات الدفتر PDF", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await pen.evaluate(el => el === document.activeElement), true);
+    await page.getByRole("tooltip", { name: "قلم", exact: true }).waitFor({ timeout: 5000 });
+    await page.keyboard.press("Escape");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    assert.equal(await tool("تحديد وتحريك").getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("Tab"); // Disabled undo/redo are skipped.
+    await page.keyboard.press("Tab"); // Settings, clipped at the initial scroll position.
+    assert.equal(await tool("إظهار إعدادات القلم").evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press("Enter");
+    assert.equal(await tool("طي إعدادات القلم").getAttribute("aria-expanded"), "true");
+    await page.getByLabel("تفعيل عتامة الحبر التجريبية", { exact: true }).scrollIntoViewIfNeeded();
+    await assertInFlow();
+    await tool("طي إعدادات القلم").click();
+    await palette.click();
+    const colors = page.getByRole("region", { name: "باليتة ألوان القلم", exact: true });
+    await colors.getByRole("group", { name: "عائلات ألوان القلم" }).waitFor();
+    assert.equal(await colors.evaluate(el => getComputedStyle(el).position), "static");
+    await assertInFlow();
+    await colors.getByRole("button", { name: "أسود #000000", exact: true }).click();
+    assert.equal(await palette.getAttribute("aria-expanded"), "false");
+    assert.equal(await palette.evaluate(el => el === document.activeElement), true);
+    await tool("العودة لبداية أدوات الرسم").click();
+    await page.waitForFunction(() => Math.abs(document.querySelector("[data-notebook-drawing-strip]").scrollLeft) < 2);
+    await assertIconLayout(1280, false);
+    await tool("قلم").click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await assertInFlow();
+    await page.mouse.move(2, 2);
+    await page.screenshot({ path: resolve(artifacts, "notebook-strip-wide.png"), animations: "disabled" });
     const dock = tool("لوحة أدوات جانبية");
     await dock.click();
     assert.equal(await dock.getAttribute("aria-pressed"), "true");
     await page.locator('[data-notebook-dock="side"]').waitFor();
-    await assertIconLayout(1280);
-    await page.screenshot({ path: resolve(artifacts, "notebook-toolbar-side.png"), animations: "disabled" });
+    await assertIconLayout(1280, true);
     await dock.click();
     await page.setViewportSize({ width: 390, height: 844 });
     await focus.click();
