@@ -73,13 +73,28 @@ function NotesPage({ userId }: { userId: string }) {
   const [importOpen, setImportOpen] = useState(false);
   const [importStatus, setImportStatus] = useState("");
   const [importError, setImportError] = useState("");
-  const importController = useRef<AbortController | null>(null);
+  const [importFilename, setImportFilename] = useState("");
+  const [importSaving, setImportSaving] = useState(false);
+  const importOperation = useRef<{ controller: AbortController; saving: boolean } | null>(null);
   const creating = useRef(false);
-  useEffect(() => () => importController.current?.abort(), []);
+  useEffect(() => () => importOperation.current?.controller.abort(), []);
+  const changeImportOpen = (open: boolean) => {
+    if (!open) {
+      const operation = importOperation.current;
+      if (operation?.saving) return;
+      if (operation) {
+        operation.controller.abort();
+        importOperation.current = null;
+        setImportStatus("");
+      }
+    }
+    setImportOpen(open);
+    setImportError("");
+  };
   const cat = search.cat ?? "all";
   const addNote = useAddNote(userId);
   const createNoteNow = async (paper: PaperType = "lined") => {
-    if (addNote.isPending || importController.current || creating.current) return;
+    if (addNote.isPending || importOperation.current || creating.current) return;
     creating.current = true;
     try {
       const draft = { title: "", content: newNoteContent(), categoryId: cat === "all" ? null : cat };
@@ -96,17 +111,20 @@ function NotesPage({ userId }: { userId: string }) {
     }
   };
   const importFile = async (file: File) => {
-    if (importController.current || addNote.isPending || creating.current) return;
+    if (importOperation.current || addNote.isPending || creating.current) return;
     const controller = new AbortController();
-    importController.current = controller;
-    let saving = false;
+    const operation = { controller, saving: false };
+    importOperation.current = operation;
     setImportError("");
+    setImportFilename(file.name);
     setImportStatus("جارٍ تجهيز الملف…");
     try {
       const { importPdfAsNotebook } = await import("@/features/notebook/pdf-import");
+      controller.signal.throwIfAborted();
       const content = await importPdfAsNotebook(file, controller.signal, (done, count) => setImportStatus(`تجهيز الصفحات: ${done} من ${count}`));
       controller.signal.throwIfAborted();
-      saving = true;
+      operation.saving = true;
+      setImportSaving(true);
       setImportStatus("جارٍ حفظ المذكرة…");
       const note = await addNote.mutateAsync({
         title: file.name.replace(/\.pdf$/i, "").trim().slice(0, 160) || "مستند PDF",
@@ -115,17 +133,22 @@ function NotesPage({ userId }: { userId: string }) {
       });
       if (!controller.signal.aborted) {
         setImportOpen(false);
-        await navigate({ to: "/notes/$id", params: { id: note.id } });
+        try {
+          await navigate({ to: "/notes/$id", params: { id: note.id } });
+        } catch {
+          toast.error("تم حفظ المذكرة، لكن تعذر فتحها تلقائيًا. افتحها من مكتبة المذكرات.");
+        }
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        setImportError(saving ? "تعذر حفظ المذكرة. تحقق من الاتصال ثم افحص المكتبة قبل إعادة المحاولة. ملفك الأصلي كما هو."
+        setImportError(operation.saving ? "تعذر حفظ المذكرة. تحقق من الاتصال ثم افحص المكتبة قبل إعادة المحاولة. ملفك الأصلي كما هو."
           : error instanceof Error && /[\u0600-\u06ff]/.test(error.message) ? error.message
           : "تعذرت قراءة الملف. تأكد أنه صالح وغير محمي بكلمة مرور.");
       }
     } finally {
-      if (importController.current === controller) {
-        importController.current = null;
+      if (importOperation.current === operation) {
+        importOperation.current = null;
+        setImportSaving(false);
         setImportStatus("");
       }
     }
@@ -186,30 +209,38 @@ function NotesPage({ userId }: { userId: string }) {
               </div>
             </DialogContent>
           </Dialog>
-          <Dialog open={importOpen} onOpenChange={(open) => {
-            if (!open && addNote.isPending) return;
-            if (!open) importController.current?.abort();
-            setImportOpen(open);
-            setImportError("");
-          }}>
+          <Dialog open={importOpen} onOpenChange={changeImportOpen}>
             <DialogTrigger asChild><Button variant="outline" className="min-h-11 rounded-xl" disabled={addNote.isPending}>
               <FileUp className="size-4" /> استيراد PDF
             </Button></DialogTrigger>
-            <DialogContent className="w-[calc(100%-2rem)] rounded-2xl" dir="rtl">
-              <DialogHeader className="ps-8 !text-start">
+            <DialogContent showCloseButton={false} className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl" dir="rtl"
+              onInteractOutside={(event) => { if (importOperation.current) event.preventDefault(); }}>
+              <DialogHeader className="!text-start">
                 <DialogTitle>استيراد PDF للكتابة عليه</DialogTitle>
                 <DialogDescription>تُحوّل الصفحات على جهازك إلى صور داخل مذكرة جديدة تحفظ في MemoFlow. حتى 8 صفحات و8 ميجابايت. لا تُنقل الروابط ولا يبقى نص الملف قابلاً للتحديد.</DialogDescription>
               </DialogHeader>
-              <label className="text-sm font-medium" htmlFor="notes-pdf-import">ملف PDF</label>
-              <input id="notes-pdf-import" type="file" accept="application/pdf,.pdf" disabled={!!importStatus}
-                className="min-h-11 w-full min-w-0 rounded-xl border border-border px-2 py-2 text-sm file:me-2"
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = "";
-                  if (file) void importFile(file);
-                }} />
+              {importStatus ? (
+                <div className="min-w-0">
+                  <p className="text-sm font-medium">ملف PDF</p>
+                  <p dir="auto" className="break-all text-sm text-muted-foreground">{importFilename}</p>
+                </div>
+              ) : (
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium" htmlFor="notes-pdf-import">ملف PDF</label>
+                  <input id="notes-pdf-import" type="file" accept="application/pdf,.pdf"
+                    className="min-h-11 w-full min-w-0 rounded-xl border border-border px-2 py-2 text-sm file:me-2"
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      if (file) void importFile(file);
+                    }} />
+                </div>
+              )}
               {importStatus && <p role="status" className="text-sm text-muted-foreground">{importStatus}</p>}
               {importError && <p role="alert" className="text-sm text-destructive">{importError}</p>}
+              <Button type="button" variant="outline" className="min-h-11 justify-self-start"
+                disabled={importSaving} onClick={() => changeImportOpen(false)}>
+                {importStatus ? "إلغاء الاستيراد" : "إغلاق"}
+              </Button>
             </DialogContent>
           </Dialog>
         </div>
