@@ -83,6 +83,7 @@ const nextTime = () => new Date(Date.UTC(2026, 9, 11, 0, 0, ++revision)).toISOSt
 const patchCalls = [];
 let mode = "hold",
   activeUser = user,
+  holdPdfSave,
   releaseFirst;
 const firstResponse = new Promise((resolve) => {
   releaseFirst = resolve;
@@ -158,6 +159,7 @@ const until = async (predicate) => {
           if (request.method() === "POST") {
             const note = { ...serverNote, ...request.postDataJSON(), pinned: false, id: `note-created-${created.length + 1}` };
             created.push(note);
+            if (holdPdfSave && note.title === "ورقة دراسة") await holdPdfSave;
             return route.fulfill({ json: note });
           }
           if (request.method() === "PATCH") {
@@ -325,10 +327,47 @@ const until = async (predicate) => {
     await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
     await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
     const input = page.getByLabel("ملف PDF", { exact: true });
+    // Delay the first module load so cancellation is deterministic.
+    let pdfModuleRequested = false;
+    let releasePdfModule;
+    const pdfModuleGate = new Promise((resolve) => { releasePdfModule = resolve; });
+    await page.route(/\/features\/notebook\/pdf-import\.ts(?:\?|$)/, async (route) => {
+      pdfModuleRequested = true;
+      await pdfModuleGate;
+      await route.continue();
+    }, { times: 1 });
+    await input.setInputFiles({ name: "ملف ملغى.pdf", mimeType: "application/pdf", buffer: twoPagePdf() });
+    const importDialog = page.getByRole("dialog", { name: "استيراد PDF للكتابة عليه" });
+    await until(() => pdfModuleRequested);
+    await importDialog.getByText("جارٍ تجهيز الملف…", { exact: true }).waitFor();
+    assert.ok(await importDialog.getByText("ملف ملغى.pdf", { exact: true }).isVisible());
+    await page.mouse.click(5, 5); // A stray tap must not cancel work in progress.
+    assert.ok(await importDialog.isVisible());
+    const cancelPdf = importDialog.getByRole("button", { name: "إلغاء الاستيراد" });
+    await cancelPdf.waitFor();
+    await page.screenshot({ path: resolve(artifacts, "pdf-import-mobile-preparing.png"), animations: "disabled" });
+    await cancelPdf.click();
+    await importDialog.waitFor({ state: "hidden" });
+    releasePdfModule();
+
+    await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
+    await input.waitFor();
+    assert.ok(await input.isEnabled());
     await input.setInputFiles({ name: "invalid.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
     await page.getByText("الملف المختار ليس PDF صالحًا.", { exact: true }).waitFor();
     assert.equal(created.length, 1);
+    let releasePdfSave;
+    holdPdfSave = new Promise((resolve) => { releasePdfSave = resolve; });
     await input.setInputFiles({ name: "ورقة دراسة.pdf", mimeType: "application/pdf", buffer: twoPagePdf() });
+    await importDialog.getByText("جارٍ حفظ المذكرة…", { exact: true }).waitFor();
+    assert.ok(await importDialog.getByText("ورقة دراسة.pdf", { exact: true }).isVisible());
+    await until(() => created.some((note) => note.title === "ورقة دراسة"));
+    assert.deepEqual(created.map((note) => note.title), ["", "ورقة دراسة"]);
+    assert.ok(await cancelPdf.isDisabled());
+    await page.keyboard.press("Escape");
+    assert.ok(await importDialog.isVisible());
+    await page.screenshot({ path: resolve(artifacts, "pdf-import-mobile-saving.png"), animations: "disabled" });
+    releasePdfSave();
     await page.waitForURL("**/notes/note-created-2");
     const images = decodeNotebook(created[1].content).pages;
     assert.equal(created[1].title, "ورقة دراسة");
@@ -483,7 +522,7 @@ const until = async (predicate) => {
     await page.reload();
     await page.getByAltText("صفحة PDF 1", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
-    console.log("PASS: Freenotes-inspired library, templates, invalid PDF rejection, two-page raster import, editor toolbar, pagination, responsive layout, and reopen.");
+    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, two-page raster import, editor toolbar, pagination, responsive layout, and reopen.");
     console.log(
       "PASS: note editor — serialized delayed writes, newer input retained, failed write/reload/retry, conflict/reload/explicit resolution, metadata CAS retry, identity guard, quota warning.",
     );
