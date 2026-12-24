@@ -517,7 +517,7 @@ async function checkStudy(page, artifacts) {
   assert.equal(await neuron.evaluate((e) => e.style.transform), "rotate(15deg)");
   assert.equal(await page.locator('[data-sticker-attribution="scisvg"]').count(), 1);
   await page.screenshot({ path: artifacts + "/notebook-science-library.png", fullPage: true });
-  await page.getByRole("tab", { name: "رسم", exact: true }).click();
+  await page.getByRole("tab", { name: "أشكال", exact: true }).click();
   await page.getByRole("button", { name: "مستطيل", exact: true }).click();
   const canvas = page.getByRole("img", { name: "مساحة الرسم بالقلم" });
   await canvas.scrollIntoViewIfNeeded();
