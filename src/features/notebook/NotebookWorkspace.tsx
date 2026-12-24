@@ -80,6 +80,25 @@ function DrawingToolStrip({children}: {children: ReactNode}) {
   </div>;
 }
 
+/** The outline stays readable even when ink is white, black, or close to the toolbar color. */
+function InkToolbarGlyph({ children, color }: { children: ReactNode; color?: string }) {
+  if (!color) return <>{children}</>;
+  return <span className="relative inline-flex items-center justify-center pb-2" aria-hidden="true"
+    style={{ color: `color-mix(in srgb, ${color} 32%, currentColor)` }}>
+    {children}
+    <span data-toolbar-ink-swatch className="absolute bottom-0 h-1.5 w-4 rounded-full border border-slate-500 ring-1 ring-white/90"
+      style={{ backgroundColor: color }} />
+  </span>;
+}
+
+const TOOL_GROUP_COLORS = {
+  text: "text-sky-700 dark:text-sky-300",
+  draw: "text-violet-700 dark:text-violet-300",
+  shapes: "text-emerald-700 dark:text-emerald-300",
+  stickers: "text-amber-700 dark:text-amber-300",
+  paper: "text-slate-600 dark:text-slate-300",
+};
+
 const SIZE_LABELS = { a4: "A4", a5: "A5", letter: "Letter", square: "مربعة" };
 const TINT_LABELS = { white: "أبيض", ivory: "كريمي", mint: "نعناعي", blue: "أزرق هادئ", rose: "وردي" };
 type PaletteGroup = "text" | "draw" | "shapes" | "stickers" | "paper";
@@ -864,18 +883,26 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   };
   const controlCls = (active: boolean) => "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed " +
     (active ? "bg-primary text-primary-foreground" : "bg-secondary text-foreground hover:bg-accent");
+  const toolbarInkColor = (mode: InkMode) => mode === "pen" ? penColor : mode === "highlighter" ? markerColor : undefined;
   const drawingStrip=(
     <DrawingToolStrip>
-      <div className="flex items-center gap-0.5 rounded-xl bg-secondary/45 p-0.5" role="group" aria-label="أوضاع الرسم">
+      <div className="flex items-center gap-0.5 rounded-xl bg-secondary/45 p-0.5" role="group" aria-label="أدوات الحبر">
         {([
           ["pen", "قلم", PenLine], ["highlighter", "مظلل", Highlighter],
           ["eraser", "ممحاة", Eraser], ["select", "تحديد وتحريك", MousePointer2],
         ] as const).map(([mode, label, Icon]) => (
           <ToolButton key={mode} label={label} active={inkMode === mode} aria-pressed={inkMode === mode}
-            className="[&_svg]:size-5" onClick={() => { finish(); setInkMode(mode); }}><Icon aria-hidden="true" /></ToolButton>
+            aria-description={toolbarInkColor(mode) ? `لون الحبر ${toolbarInkColor(mode)}` : undefined}
+            className="[&_svg]:size-5" onClick={() => { finish(); setInkMode(mode); }}>
+            <InkToolbarGlyph color={toolbarInkColor(mode)}><Icon aria-hidden="true" /></InkToolbarGlyph>
+          </ToolButton>
         ))}
+        <ToolButton id="notebook-palette-toggle" label={inkMode==="highlighter"?"فتح باليتة ألوان المظلل":"فتح باليتة ألوان القلم"}
+          aria-expanded={inkPaletteOpen} aria-controls="notebook-inline-palette"
+          className="[&_svg]:size-5 aria-expanded:bg-accent aria-expanded:text-accent-foreground"
+          onClick={()=>setInkPaletteOpen(v=>!v)}><Palette aria-hidden="true"/></ToolButton>
       </div>
-      <div className="flex items-center gap-0.5" role="group" aria-label="سجل الرسم والتعرف على الخط">
+      <div className="flex items-center gap-0.5 border-e border-border pe-1" role="group" aria-label="سجل الرسم والتعرف على الخط">
         <ToolButton label="تراجع الرسم" className="[&_svg]:size-5" disabled={!history.current.canUndo(page.id)}
           onClick={() => historyStep(false)}><Undo2 aria-hidden="true" /></ToolButton>
         <ToolButton label="إعادة الرسم" className="[&_svg]:size-5" disabled={!history.current.canRedo(page.id)}
@@ -883,7 +910,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         <ToolButton label="تحسين الخط والتعرف العربي" aria-description="ميزة تجريبية" className="[&_svg]:size-5"
           onClick={() => { finish(); setRecognitionSource({ page: bookRef.current!.pages[index], selection: new Set(selection) }); }}><ScanText aria-hidden="true" /></ToolButton>
       </div>
-      <div className="flex shrink-0 items-center gap-1" role="group" aria-label="إعدادات وألوان الرسم">
+      <div className="flex shrink-0 items-center gap-1" role="group" aria-label="إعدادات الرسم">
         {dockAvailable && <ToolButton label="لوحة أدوات جانبية" aria-pressed={dockRequested}
           className="[&_svg]:size-5 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
           onClick={() => { finish(); setDockRequested(v => !v); }}>
@@ -893,10 +920,6 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           aria-expanded={penSettingsOpen} aria-controls="notebook-pen-settings"
           className="[&_svg]:size-5 aria-expanded:bg-accent aria-expanded:text-accent-foreground"
           onClick={() => { finish(); setPenCalibrationOpen(false); setPenSettingsOpen(v => !v); }}><SlidersHorizontal aria-hidden="true" /></ToolButton>
-        <ToolButton id="notebook-palette-toggle" label={inkMode==="highlighter"?"فتح باليتة ألوان المظلل":"فتح باليتة ألوان القلم"}
-          aria-expanded={inkPaletteOpen} aria-controls="notebook-inline-palette"
-          className="[&_svg]:size-5 aria-expanded:bg-accent aria-expanded:text-accent-foreground"
-          onClick={()=>setInkPaletteOpen(v=>!v)}><Palette aria-hidden="true"/></ToolButton>
       </div>
     </DrawingToolStrip>
   );
@@ -945,16 +968,17 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
           </div>
           {!immersive&&<div className="order-3 grid w-full grid-cols-5 gap-1 sm:order-none sm:mx-auto sm:flex sm:w-auto" role="tablist" aria-label="مجموعات أدوات الدفتر">
           {([
-            ["text", "كتابة", PenLine],
+            ["text", "كتابة", Type],
             ["draw", "أقلام", Brush],
-            ["shapes", "رسم", Shapes],
+            ["shapes", "أشكال", Shapes],
             ["stickers", "ملصقات", Sticker],
             ["paper", "ورق", Layers],
           ] as const).map(([key, label, Icon]) => (
-            <ToolButton role="tab" key={key} label={label} active={group === key} aria-selected={group === key}
+            <ToolButton role="tab" key={key} label={label} aria-selected={group === key}
               onClick={() => { finish(); if (key !== group) cancelTransform(); setFocusMode(false); setGroup(key); setSelectedSticker(null); }}
-              className="min-w-0 rounded-xl">
-              <Icon className="size-5" />
+              className="h-auto min-h-12 min-w-0 flex-col gap-0.5 rounded-xl px-1 text-[10px] leading-tight text-foreground aria-selected:bg-accent aria-selected:ring-1 aria-selected:ring-border sm:w-14">
+              <Icon aria-hidden="true" className={"size-5 " + TOOL_GROUP_COLORS[key]} />
+              {label}
             </ToolButton>
           ))}
           </div>}
@@ -975,7 +999,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
               ["eraser", "ممحاة مباشرة", Eraser], ["select", "تحديد مباشر", Lasso],
             ] as const).map(([mode, label, Icon]) => (
               <ToolButton key={mode} label={label} active={group === "draw" && inkMode === mode} aria-pressed={group === "draw" && inkMode === mode}
-                onClick={() => { finish(); cancelTransform(); setSelectedSticker(null); setGroup("draw"); setInkMode(mode); }}><Icon className="size-4" /></ToolButton>
+                onClick={() => { finish(); cancelTransform(); setSelectedSticker(null); setGroup("draw"); setInkMode(mode); }}><InkToolbarGlyph color={toolbarInkColor(mode)}><Icon className="size-4" /></InkToolbarGlyph></ToolButton>
             ))}
             <ToolButton label="تراجع عن الحبر" disabled={!history.current.canUndo(page.id)} onClick={() => historyStep(false)}><Undo2 className="size-4" /></ToolButton>
             <ToolButton label="إعادة الحبر" disabled={!history.current.canRedo(page.id)} onClick={() => historyStep(true)}><Redo2 className="size-4" /></ToolButton>
@@ -983,7 +1007,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
         )}
         {immersive&&<div className="mt-1 flex min-w-0 items-center gap-1 overflow-x-auto" role="group" aria-label="أدوات الكتابة في ملء الشاشة">
           <ToolButton label="كتابة النص بملء الشاشة" active={group==="text"} aria-pressed={group==="text"} onClick={()=>{finish();cancelTransform();setGroup("text");setFocusMode(true);}}><PenLine className="size-4"/></ToolButton>
-          {([["pen","قلم ملء الشاشة",PenLine],["highlighter","مظلل ملء الشاشة",Highlighter],["eraser","ممحاة ملء الشاشة",Eraser],["select","تحديد وتحريك ملء الشاشة",MousePointer2]] as const).map(([mode,label,Icon])=><ToolButton key={mode} label={label} active={group==="draw"&&inkMode===mode} aria-pressed={group==="draw"&&inkMode===mode} onClick={()=>{finish();cancelTransform();setGroup("draw");setInkMode(mode);setFocusMode(true);}}><Icon className="size-4"/></ToolButton>)}
+          {([["pen","قلم ملء الشاشة",PenLine],["highlighter","مظلل ملء الشاشة",Highlighter],["eraser","ممحاة ملء الشاشة",Eraser],["select","تحديد وتحريك ملء الشاشة",MousePointer2]] as const).map(([mode,label,Icon])=><ToolButton key={mode} label={label} active={group==="draw"&&inkMode===mode} aria-pressed={group==="draw"&&inkMode===mode} onClick={()=>{finish();cancelTransform();setGroup("draw");setInkMode(mode);setFocusMode(true);}}><InkToolbarGlyph color={toolbarInkColor(mode)}><Icon className="size-4"/></InkToolbarGlyph></ToolButton>)}
           <ToolButton label="أشكال ملء الشاشة" active={group==="shapes"} onClick={()=>{finish();cancelTransform();setGroup("shapes");setFocusMode(true);}}><Shapes className="size-4"/></ToolButton>
           {([["stickers", "ملصقات ملء الشاشة", Sticker], ["paper", "خصائص الورقة ملء الشاشة", Layers]] as const).map(([key, label, Icon]) =>
             <ToolButton key={key} label={label} active={group === key && !focusMode} aria-pressed={group === key && !focusMode} onClick={() => { finish(); cancelTransform(); setSelectedSticker(null); setGroup(key); setFocusMode(group === key && !focusMode); }}><Icon className="size-4"/></ToolButton>)}
