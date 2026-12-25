@@ -978,7 +978,6 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
               onClick={() => { finish(); if (key !== group) cancelTransform(); setFocusMode(false); setGroup(key); setSelectedSticker(null); }}
               className="h-auto min-h-12 min-w-0 flex-col gap-0.5 rounded-xl px-1 text-[10px] leading-tight text-foreground aria-selected:bg-accent aria-selected:ring-1 aria-selected:ring-border sm:w-14">
               <Icon aria-hidden="true" className={"size-5 " + TOOL_GROUP_COLORS[key]} />
-              {label}
             </ToolButton>
           ))}
           </div>}
