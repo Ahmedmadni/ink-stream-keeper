@@ -52,7 +52,8 @@ let serverNote = {
   updated_at: "2026-10-11T00:00:00Z",
 };
 const created = [];
-const favorite = { ...serverNote, id: "note-favorite", favorite: true, title: "دفتر المراجعة", content: "<p>مراجعة محاضرة الاقتصاد</p>" };
+const category = { id: "class-economics", name: "اقتصاد", user_id: user.id };
+const favorite = { ...serverNote, id: "note-favorite", favorite: true, category_id: category.id, title: "دفتر المراجعة", content: "<p>مراجعة محاضرة الاقتصاد</p>" };
 function twoPagePdf() {
   const streams = [
     "0.12 0.4 0.7 rg 20 165 160 50 re f 0 0 0 rg BT /F1 16 Tf 20 260 Td (Study notes) Tj ET",
@@ -155,6 +156,7 @@ const until = async (predicate) => {
         const table = parsed.pathname.split("/").pop();
         if (table === "profiles")
           return route.fulfill({ json: { id: user.id, display_name: "أحمد", theme: "light" } });
+        if (table === "categories") return route.fulfill({ json: [category] });
         if (table === "notes") {
           if (request.method() === "POST") {
             const note = { ...serverNote, ...request.postDataJSON(), pinned: false, id: `note-created-${created.length + 1}` };
@@ -257,7 +259,7 @@ const until = async (predicate) => {
 
     serverNote = { ...serverNote, pinned: true, updated_at: nextTime() };
     const beforeMetadata = patchCalls.length;
-    await page.getByRole("textbox", { name: "عنوان الملاحظة" }).fill("عنوان بعد تحديث التثبيت");
+    await page.getByRole("textbox", { name: "عنوان الملاحظة" }).fill("ملخص المحاضرة الأولى");
     await page.getByText("تم الحفظ في الخادم", { exact: true }).waitFor();
     assert.equal(patchCalls.length, beforeMetadata + 2);
     assert.equal(serverNote.pinned, true);
@@ -307,25 +309,64 @@ const until = async (predicate) => {
     const search = page.getByRole("searchbox", { name: "بحث في المذكرات" });
     const cards = page.getByRole("link").filter({ has: page.getByRole("heading", { name: "دفتر المراجعة" }) });
     await cards.waitFor();
-    await page.screenshot({ path: resolve(artifacts, "freenotes-library-mobile.png") });
-    await page.getByRole("button", { name: "عرض القائمة" }).click();
-    assert.equal(await page.getByText("مراجعة محاضرة الاقتصاد", { exact: true }).count(), 1);
-    await page.getByRole("button", { name: "المفضلة", exact: true }).click();
-    await page.getByText("1 مذكرة", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "ملخص المحاضرة الأولى" }).waitFor();
+    const options = page.getByRole("button", { name: "خيارات المذكرات", exact: true });
+    const optionsDialog = page.getByRole("dialog", { name: "خيارات المذكرات", exact: true });
+    const favorites = page.getByRole("button", { name: "المفضلة", exact: true });
+    const newNote = page.getByRole("button", { name: "مذكرة جديدة", exact: true });
+    assert.ok(await newNote.isVisible());
+    const importPdf = page.getByRole("button", { name: "استيراد PDF", exact: true });
+    assert.ok(await importPdf.isVisible());
+    assert.equal(await page.getByRole("button", { name: "قوالب الورق", exact: true }).count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({ path: resolve(artifacts, "freenotes-library-mobile.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 320, height: 700 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(await favorites.isVisible());
+    const newNoteBounds = await newNote.boundingBox(), importBounds = await importPdf.boundingBox();
+    assert.equal(newNoteBounds.y, importBounds.y, "both entry actions stay on the same row at 320px");
+    assert.ok(newNoteBounds.height >= 44 && importBounds.height >= 44);
+    assert.ok(importBounds.x >= 0 && newNoteBounds.x + newNoteBounds.width <= 320);
+    await page.screenshot({ path: resolve(artifacts, "freenotes-library-320.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "اقتصاد", exact: true }).click();
+    await page.waitForURL("**/notes?cat=class-economics");
+    await page.getByText("عدد المذكرات: ١", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "كل التصنيفات", exact: true }).click();
+    await page.waitForURL("**/notes");
+    await favorites.click();
+    await page.getByText("عدد المذكرات: ١", { exact: true }).waitFor();
     await search.fill("اقتصاد");
     assert.equal(await cards.count(), 1);
+    await page.screenshot({ path: resolve(artifacts, "freenotes-search-mobile.png"), animations: "disabled" });
+    await cards.click();
+    await page.waitForURL("**/notes/note-favorite");
+    await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
     await search.fill("شيء لا يطابق");
-    await page.getByText("لا توجد مذكرات مفضلة مطابقة.", { exact: true }).waitFor();
-    await search.fill("");
-    await page.getByRole("button", { name: "المفضلة", exact: true }).click();
-    await page.getByRole("button", { name: "قوالب الورق" }).click();
+    await page.getByRole("button", { name: "عرض كل المذكرات", exact: true }).click();
+    assert.equal(await search.inputValue(), "");
+    assert.equal(await favorites.getAttribute("aria-pressed"), "false");
+    await cards.waitFor();
+    await options.focus();
+    await page.keyboard.press("Enter");
+    await optionsDialog.waitFor();
+    assert.equal(await optionsDialog.getByRole("button", { name: "استيراد PDF", exact: true }).count(), 0);
+    await page.screenshot({ path: resolve(artifacts, "freenotes-options-mobile.png"), animations: "disabled" });
+    await optionsDialog.getByRole("radio", { name: "قائمة", exact: true }).check();
+    await optionsDialog.getByLabel("ترتيب المذكرات").selectOption("title");
+    await page.keyboard.press("Escape");
+    await optionsDialog.waitFor({ state: "hidden" });
+    assert.equal(await options.evaluate((button) => document.activeElement === button), true);
+    assert.equal(await page.getByText("مراجعة محاضرة الاقتصاد", { exact: true }).count(), 1);
+    await options.click();
+    await optionsDialog.getByRole("button", { name: "قوالب الورق" }).click();
     await page.screenshot({ path: resolve(artifacts, "freenotes-templates-mobile.png"), animations: "disabled" });
     await page.getByRole("button", { name: "قالب نقاط" }).click();
     await page.waitForURL("**/notes/note-created-1");
     await page.locator('[data-notebook-paper="dots"]').waitFor();
     assert.equal(decodeNotebook(created[0].content).pages[0].paper, "dots");
     await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
-    await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
+    await importPdf.click();
     const input = page.getByLabel("ملف PDF", { exact: true });
     // Delay the first module load so cancellation is deterministic.
     let pdfModuleRequested = false;
@@ -348,9 +389,10 @@ const until = async (predicate) => {
     await page.screenshot({ path: resolve(artifacts, "pdf-import-mobile-preparing.png"), animations: "disabled" });
     await cancelPdf.click();
     await importDialog.waitFor({ state: "hidden" });
+    assert.equal(await importPdf.evaluate((button) => document.activeElement === button), true);
     releasePdfModule();
 
-    await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
+    await importPdf.click();
     await input.waitFor();
     assert.ok(await input.isEnabled());
     await input.setInputFiles({ name: "invalid.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
@@ -438,7 +480,11 @@ const until = async (predicate) => {
       return button.left < rail.left + 1 || button.right > rail.right - 1;
     };
     const palette = tool("فتح باليتة ألوان القلم");
-    assert.ok(await palette.evaluate(clipped), "palette starts beyond the visible portion at 390px");
+    const settings = tool("إظهار إعدادات القلم");
+    assert.ok(!(await palette.evaluate(clipped)), "ink colors are immediately reachable at 390px");
+    assert.ok(await settings.evaluate(clipped), "advanced settings start beyond the visible portion at 390px");
+    const inkSwatch = (name) => tool(name).locator("[data-toolbar-ink-swatch]");
+    assert.notEqual(await inkSwatch("قلم").evaluate(el => el.style.backgroundColor), await inkSwatch("مظلل").evaluate(el => el.style.backgroundColor));
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     const hit = await strip.boundingBox();
@@ -452,7 +498,7 @@ const until = async (predicate) => {
     };
     await swipe(.14, .91);
     await tool("العودة لبداية أدوات الرسم").waitFor({ timeout: 5000 });
-    assert.ok(!(await palette.evaluate(clipped)), "a native RTL swipe reveals the palette icon");
+    assert.ok(!(await settings.evaluate(clipped)), "a native RTL swipe reveals advanced settings");
     assert.equal(await palette.getAttribute("aria-expanded"), "false", "a swipe does not activate a control");
     await page.screenshot({ path: resolve(artifacts, "notebook-strip-390-swiped.png"), animations: "disabled" });
     await swipe(.91, .14);
@@ -468,6 +514,7 @@ const until = async (predicate) => {
     for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     assert.equal(await tool("تحديد وتحريك").getAttribute("aria-pressed"), "true");
+    await page.keyboard.press("Tab"); // Palette before the history group.
     await page.keyboard.press("Tab"); // Disabled undo/redo are skipped.
     await page.keyboard.press("Tab"); // Settings, clipped at the initial scroll position.
     assert.equal(await tool("إظهار إعدادات القلم").evaluate(el => el === document.activeElement), true);
@@ -481,11 +528,28 @@ const until = async (predicate) => {
     await colors.getByRole("group", { name: "عائلات ألوان القلم" }).waitFor();
     assert.equal(await colors.evaluate(el => getComputedStyle(el).position), "static");
     await assertInFlow();
-    await colors.getByRole("button", { name: "أسود #000000", exact: true }).click();
+    await colors.getByRole("button", { name: "درجات أزرق", exact: true }).click();
+    await page.screenshot({ path: resolve(artifacts, "memo-ink-palette-inline.png"), animations: "disabled" });
+    const blue = colors.getByRole("group", { name: "درجات ألوان القلم" }).getByRole("button").nth(3);
+    const pickedColor = await blue.evaluate(el => el.style.backgroundColor);
+    const pickedHex = (await blue.getAttribute("aria-label")).split(" ").at(-1);
+    await blue.click();
+    assert.equal(await inkSwatch("قلم").evaluate(el => el.style.backgroundColor), pickedColor);
+    assert.equal(await tool("قلم").getAttribute("aria-description"), `لون الحبر ${pickedHex}`);
+    assert.notEqual(await inkSwatch("مظلل").evaluate(el => el.style.backgroundColor), pickedColor);
+    const groupTabs = page.getByRole("tablist", { name: "مجموعات أدوات الدفتر", exact: true }).getByRole("tab");
+    assert.equal(await groupTabs.count(), 5);
+    assert.deepEqual(await groupTabs.evaluateAll(tabs => tabs.map(tab => tab.getAttribute("aria-label"))),
+      ["كتابة", "أقلام", "أشكال", "ملصقات", "ورق"]);
+    assert.ok(await groupTabs.evaluateAll(tabs => tabs.every(tab => !tab.textContent.trim() &&
+      tab.title === tab.getAttribute("aria-label") && !!tab.querySelector("svg") &&
+      tab.offsetWidth >= 44 && tab.offsetHeight >= 44)), "group tabs stay icon-only with labeled touch targets");
     assert.equal(await palette.getAttribute("aria-expanded"), "false");
     assert.equal(await palette.evaluate(el => el === document.activeElement), true);
-    await tool("العودة لبداية أدوات الرسم").click();
-    await page.waitForFunction(() => Math.abs(document.querySelector("[data-notebook-drawing-strip]").scrollLeft) < 2);
+    await tool("قلم").click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.mouse.move(2, 2);
+    await page.screenshot({ path: resolve(artifacts, "memo-ink-colors-mobile.png"), animations: "disabled" });
     await assertIconLayout(1280, false);
     await tool("قلم").click();
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -521,7 +585,36 @@ const until = async (predicate) => {
     await page.screenshot({ path: resolve(artifacts, "freenotes-editor-desktop.png"), animations: "disabled" });
     await page.reload();
     await page.getByAltText("صفحة PDF 1", { exact: true }).waitFor();
+    // This stays a single action on the library, without opening options or a template chooser.
+    await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await newNote.click();
+    await page.waitForURL("**/notes/note-created-3");
+    await page.locator('[data-notebook-paper="lined"]').waitFor();
+    assert.equal(decodeNotebook(created[2].content).pages[0].paper, "lined");
+    await page.getByRole("tab", { name: "كتابة", exact: true }).click();
+    const freshText = page.locator('[data-notebook-paper="lined"] .tiptap[contenteditable="true"]');
+    await freshText.click();
+    await page.keyboard.insertText("ملاحظات المحاضرة");
+    await until(() => decodeNotebook(created[2].content).pages[0].html.includes("ملاحظات المحاضرة"));
+    await page.getByRole("tab", { name: "أقلام", exact: true }).click();
+    await tool("قلم").click();
+    await drawing.waitFor();
+    const freshBounds = await drawing.boundingBox();
+    const startX = freshBounds.x + freshBounds.width * .27;
+    const startY = freshBounds.y + freshBounds.height * .16;
+    const penCdp = await context.newCDPSession(page);
+    await penCdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: startX, y: startY, button: "left", buttons: 1, pointerType: "pen", force: .25 });
+    for (let i = 1; i <= 8; i++) {
+      await penCdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: startX + i * 15, y: startY + Math.sin(i) * 8, button: "left", buttons: 1, pointerType: "pen", force: .25 + i * .06 });
+    }
+    await penCdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: startX + 120, y: startY + Math.sin(8) * 8, button: "left", pointerType: "pen" });
+    await penCdp.detach();
+    await until(() => decodeNotebook(created[2].content).pages[0].strokes.length === 1);
+    assert.ok(decodeNotebook(created[2].content).pages[0].html.includes("ملاحظات المحاضرة"));
+    await page.screenshot({ path: resolve(artifacts, "freenotes-new-note-mobile.png"), animations: "disabled" });
     assert.deepEqual(errors, []);
+    console.log("PASS: Notes library direct PDF entry and one-tap new note with typed text and emulated pen ink saved, category/favorites filters, content search, opening a result, clear filters, 320px layout, keyboard options focus, and list/ordering controls.");
     console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, two-page raster import, editor toolbar, pagination, responsive layout, and reopen.");
     console.log(
       "PASS: note editor — serialized delayed writes, newer input retained, failed write/reload/retry, conflict/reload/explicit resolution, metadata CAS retry, identity guard, quota warning.",

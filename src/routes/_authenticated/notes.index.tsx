@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Search, Pin, Star, Plus, Loader2, Grid2X2, List, BookOpen, LayoutTemplate, FileUp } from "lucide-react";
+import { Search, Pin, Star, Plus, Loader2, Ellipsis, X, BookOpen, LayoutTemplate, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, PageHeader } from "@/components/AppShell";
 import { useAddNote, useCategories, useNotes, tsOf } from "@/lib/data";
@@ -11,7 +11,7 @@ import { CategoryBar, CategoryChip } from "@/components/CategoryBar";
 import { DesktopNoteCard } from "@/components/DesktopNoteCard";
 import { isDesktop } from "@/services/desktop";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 
 const templates = [
   { paper: "lined", title: "مسطّر", hint: "للمحاضرات والكتابة اليومية" },
@@ -22,8 +22,10 @@ const templates = [
   { paper: "weekly", title: "مخطط أسبوعي", hint: "للمهام والمواعيد" },
 ] as const satisfies ReadonlyArray<{ paper: PaperType; title: string; hint: string }>;
 
+type LibraryPanel = "options" | "templates";
 type SortOrder = "recent" | "title";
 const titleOrder = new Intl.Collator("ar", { numeric: true, sensitivity: "base" });
+const noteCountFormat = new Intl.NumberFormat("ar-EG");
 
 function PaperCover({ paper = "lined", children }: { paper?: PaperType; children?: ReactNode }) {
   const grid = "linear-gradient(to right,#c3d9eb 1px,transparent 1px),linear-gradient(#c3d9eb 1px,transparent 1px)";
@@ -69,8 +71,9 @@ function NotesPage({ userId }: { userId: string }) {
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [sort, setSort] = useState<SortOrder>("recent");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [templateOpen, setTemplateOpen] = useState(false);
+  const [panel, setPanel] = useState<LibraryPanel | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const panelTitle = useRef<HTMLHeadingElement>(null);
   const [importStatus, setImportStatus] = useState("");
   const [importError, setImportError] = useState("");
   const [importFilename, setImportFilename] = useState("");
@@ -78,17 +81,22 @@ function NotesPage({ userId }: { userId: string }) {
   const importOperation = useRef<{ controller: AbortController; saving: boolean } | null>(null);
   const creating = useRef(false);
   useEffect(() => () => importOperation.current?.controller.abort(), []);
+  useEffect(() => {
+    if (panel === "templates") panelTitle.current?.focus();
+  }, [panel]);
   const changeImportOpen = (open: boolean) => {
-    if (!open) {
-      const operation = importOperation.current;
-      if (operation?.saving) return;
-      if (operation) {
-        operation.controller.abort();
-        importOperation.current = null;
-        setImportStatus("");
-      }
+    if (open) {
+      setImportOpen(true);
+      return;
     }
-    setImportOpen(open);
+    const operation = importOperation.current;
+    if (operation?.saving) return;
+    if (operation) {
+      operation.controller.abort();
+      importOperation.current = null;
+      setImportStatus("");
+    }
+    setImportOpen(false);
     setImportError("");
   };
   const cat = search.cat ?? "all";
@@ -102,7 +110,7 @@ function NotesPage({ userId }: { userId: string }) {
         version: 1, pages: [createPage({ paper, tint: paper === "plain" ? "white" : "ivory" })],
       });
       const note = await addNote.mutateAsync(draft);
-      setTemplateOpen(false);
+      setPanel(null);
       await navigate({ to: "/notes/$id", params: { id: note.id } });
     } catch {
       toast.error("تعذر إنشاء المذكرة. تحقق من الاتصال وحاول مجددًا.");
@@ -184,20 +192,58 @@ function NotesPage({ userId }: { userId: string }) {
 
   return (
     <AppShell>
-      <PageHeader title="المذكرات" subtitle="مكتبة الدفاتر" />
-
-      <div className="space-y-3 px-4 sm:px-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button className="min-h-11 rounded-xl" onClick={() => void createNoteNow()} disabled={addNote.isPending}>
-            {addNote.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} مذكرة جديدة
-          </Button>
-          <Dialog open={templateOpen} onOpenChange={setTemplateOpen}>
-            <DialogTrigger asChild><Button variant="outline" className="min-h-11 rounded-xl" disabled={addNote.isPending}>
-              <LayoutTemplate className="size-4" /> قوالب الورق
-            </Button></DialogTrigger>
-            <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl" dir="rtl">
-              <DialogHeader className="ps-8 !text-start">
-                <DialogTitle>اختر ورق المذكرة</DialogTitle>
+      <Dialog open={panel !== null} onOpenChange={(open) => setPanel(open ? "options" : null)}>
+        <PageHeader title="المذكرات" action={
+          <DialogTrigger asChild>
+            <Button type="button" variant="ghost" className="min-h-11 rounded-xl px-2.5 text-muted-foreground" aria-label="خيارات المذكرات">
+              <Ellipsis className="size-5" /> خيارات
+            </Button>
+          </DialogTrigger>
+        } />
+        <DialogContent showCloseButton={false} className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl" dir="rtl"
+          onOpenAutoFocus={(event) => {
+            if (panelTitle.current) {
+              event.preventDefault();
+              panelTitle.current.focus();
+            }
+          }}>
+          {panel !== null && (
+            <DialogClose asChild>
+              <Button type="button" variant="ghost" size="icon" className="absolute end-2 top-2 size-11 rounded-xl" aria-label="إغلاق">
+                <X />
+              </Button>
+            </DialogClose>
+          )}
+          {panel === "options" && <>
+            <DialogHeader className="pe-8 !text-start">
+              <DialogTitle ref={panelTitle} tabIndex={-1} className="outline-none!">خيارات المذكرات</DialogTitle>
+              <DialogDescription className="sr-only">قوالب الورق وطريقة عرض المذكرات.</DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-1">
+              <Button variant="ghost" className="min-h-11 justify-start px-2" disabled={addNote.isPending} onClick={() => setPanel("templates")}>
+                <LayoutTemplate /> قوالب الورق
+              </Button>
+            </div>
+            <div className="grid gap-4 border-t border-border pt-4">
+              <fieldset className="grid grid-cols-2 gap-2">
+                <legend className="mb-2 text-sm font-medium">عرض المذكرات</legend>
+                {([["grid", "شبكة"], ["list", "قائمة"]] as const).map(([value, label]) => (
+                  <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border px-3 text-sm has-checked:bg-accent">
+                    <input type="radio" name="notes-layout" checked={layout === value} onChange={() => setLayout(value)} className="accent-primary" />{label}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="grid gap-2 text-sm font-medium">
+                ترتيب المذكرات
+                <select value={sort} onChange={(e) => setSort(e.target.value === "title" ? "title" : "recent")} className="min-h-11 rounded-xl border border-border bg-card px-3 font-normal">
+                  <option value="recent">آخر تعديل</option><option value="title">العنوان</option>
+                </select>
+              </label>
+            </div>
+          </>}
+          {panel === "templates" && <>
+              <DialogHeader className="pe-8 !text-start">
+                <DialogTitle ref={panelTitle} tabIndex={-1} className="outline-none!">اختر ورق المذكرة</DialogTitle>
                 <DialogDescription>تبدأ مذكرة جديدة بالقالب المختار، من غير تغيير مذكراتك الموجودة.</DialogDescription>
               </DialogHeader>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -207,12 +253,20 @@ function NotesPage({ userId }: { userId: string }) {
                   <span className="block p-2"><strong className="block text-sm">{title}</strong><span className="block text-xs text-muted-foreground">{hint}</span></span>
                 </button>)}
               </div>
-            </DialogContent>
-          </Dialog>
+          </>}
+        </DialogContent>
+      </Dialog>
+      <div className="space-y-3 px-4 sm:px-5">
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <Button className="min-h-11 rounded-xl px-2 sm:px-4" onClick={() => void createNoteNow()} disabled={addNote.isPending}>
+            {addNote.isPending ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} مذكرة جديدة
+          </Button>
           <Dialog open={importOpen} onOpenChange={changeImportOpen}>
-            <DialogTrigger asChild><Button variant="outline" className="min-h-11 rounded-xl" disabled={addNote.isPending}>
-              <FileUp className="size-4" /> استيراد PDF
-            </Button></DialogTrigger>
+            <DialogTrigger asChild>
+              <Button variant="outline" className="min-h-11 rounded-xl px-2 sm:px-4" disabled={addNote.isPending}>
+                <FileUp className="size-4" /> استيراد PDF
+              </Button>
+            </DialogTrigger>
             <DialogContent showCloseButton={false} className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl" dir="rtl"
               onInteractOutside={(event) => { if (importOperation.current) event.preventDefault(); }}>
               <DialogHeader className="!text-start">
@@ -244,28 +298,23 @@ function NotesPage({ userId }: { userId: string }) {
             </DialogContent>
           </Dialog>
         </div>
-        <div className="flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5">
+        <div className="flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث في المذكرات" type="search"
-            placeholder="بحث في العناوين والمحتوى..." className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+            placeholder="ابحث في مذكراتك" className="min-w-0 flex-1 bg-transparent text-sm outline-none! placeholder:text-muted-foreground" />
         </div>
-        <CategoryBar action={null}>
-          <CategoryChip active={cat === "all"} onClick={() => void setCat("all")} label="كل التصنيفات" />
-          {categories.map((c) => <CategoryChip key={c.id} active={cat === c.id} onClick={() => void setCat(c.id)} label={c.name} />)}
-        </CategoryBar>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border py-2" role="group" aria-label="عرض مكتبة المذكرات">
-          <Button type="button" variant={favoritesOnly ? "secondary" : "ghost"} className="min-h-11 px-2.5" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((v) => !v)}>
+        <div className="flex min-w-0 items-center gap-2">
+          <Button type="button" variant={favoritesOnly ? "secondary" : "outline"} className="min-h-11 shrink-0 rounded-full px-3" aria-pressed={favoritesOnly} onClick={() => setFavoritesOnly((v) => !v)}>
             <Star className={favoritesOnly ? "size-4 fill-warning text-warning" : "size-4"} /> المفضلة
           </Button>
-          <div className="flex min-w-0 items-center gap-1">
-            <select aria-label="ترتيب المذكرات" value={sort} onChange={(e) => setSort(e.target.value === "title" ? "title" : "recent")} className="min-h-11 rounded-lg border border-border bg-card px-2 text-xs">
-              <option value="recent">آخر تعديل</option><option value="title">العنوان</option>
-            </select>
-            <Button type="button" size="icon" variant={layout === "grid" ? "secondary" : "ghost"} className="size-11" aria-label="عرض الشبكة" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")}><Grid2X2 /></Button>
-            <Button type="button" size="icon" variant={layout === "list" ? "secondary" : "ghost"} className="size-11" aria-label="عرض القائمة" aria-pressed={layout === "list"} onClick={() => setLayout("list")}><List /></Button>
-          </div>
+          {(categories.length > 0 || cat !== "all") && <div className="min-w-0 flex-1">
+            <CategoryBar action={null}>
+              <CategoryChip active={cat === "all"} onClick={() => void setCat("all")} label="كل التصنيفات" />
+              {categories.map((c) => <CategoryChip key={c.id} active={cat === c.id} onClick={() => void setCat(c.id)} label={c.name} />)}
+            </CategoryBar>
+          </div>}
         </div>
-        <p className="text-xs text-muted-foreground" role="status">{filtered.length} مذكرة</p>
+        {notesQuery.isSuccess && <p className="text-xs text-muted-foreground" role="status">عدد المذكرات: {noteCountFormat.format(filtered.length)}</p>}
       </div>
 
       {notesQuery.isPending && notesQuery.fetchStatus === "paused" && (
@@ -286,7 +335,14 @@ function NotesPage({ userId }: { userId: string }) {
       <div className={`mt-3 grid gap-3 px-4 sm:px-5 ${layout === "grid" ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-1"}`} aria-label="بطاقات المذكرات">
         {!notesQuery.isPending && !notesQuery.isError && filtered.length === 0 && (
           <div className="col-span-full py-8 text-center text-sm text-muted-foreground">
-            {favoritesOnly ? "لا توجد مذكرات مفضلة مطابقة." : "لا توجد مذكرات مطابقة."}
+            <p>{favoritesOnly ? "لا توجد مذكرات مفضلة مطابقة." : q.trim() || cat !== "all" ? "لا توجد مذكرات مطابقة." : "لا توجد مذكرات بعد."}</p>
+            {(q.trim() || cat !== "all" || favoritesOnly) && (
+              <Button type="button" variant="ghost" className="mt-2 min-h-11" onClick={() => {
+                setQ("");
+                setFavoritesOnly(false);
+                if (cat !== "all") void setCat("all");
+              }}>عرض كل المذكرات</Button>
+            )}
           </div>
         )}
         {filtered.map((n) => {
@@ -300,7 +356,7 @@ function NotesPage({ userId }: { userId: string }) {
                 className="group relative flex h-full min-h-32 min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-ring"
               >
                 {layout === "grid" && <PaperCover>
-                  <div className="flex aspect-[4/3] items-center justify-center bg-gradient-to-br from-white/70 to-white/10 p-4">
+                  <div className="flex aspect-[16/10] items-center sm:aspect-[4/3] justify-center bg-gradient-to-br from-white/70 to-white/10 p-4">
                     <BookOpen className="size-8 text-[#456585] transition-transform group-hover:scale-105" />
                   </div>
                 </PaperCover>}
