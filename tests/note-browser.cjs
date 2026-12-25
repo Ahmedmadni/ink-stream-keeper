@@ -537,7 +537,13 @@ const until = async (predicate) => {
     assert.equal(await inkSwatch("قلم").evaluate(el => el.style.backgroundColor), pickedColor);
     assert.equal(await tool("قلم").getAttribute("aria-description"), `لون الحبر ${pickedHex}`);
     assert.notEqual(await inkSwatch("مظلل").evaluate(el => el.style.backgroundColor), pickedColor);
-    assert.equal(await page.getByRole("tab", { name: "أشكال", exact: true }).textContent(), "أشكال");
+    const groupTabs = page.getByRole("tablist", { name: "مجموعات أدوات الدفتر", exact: true }).getByRole("tab");
+    assert.equal(await groupTabs.count(), 5);
+    assert.deepEqual(await groupTabs.evaluateAll(tabs => tabs.map(tab => tab.getAttribute("aria-label"))),
+      ["كتابة", "أقلام", "أشكال", "ملصقات", "ورق"]);
+    assert.ok(await groupTabs.evaluateAll(tabs => tabs.every(tab => !tab.textContent.trim() &&
+      tab.title === tab.getAttribute("aria-label") && !!tab.querySelector("svg") &&
+      tab.offsetWidth >= 44 && tab.offsetHeight >= 44)), "group tabs stay icon-only with labeled touch targets");
     assert.equal(await palette.getAttribute("aria-expanded"), "false");
     assert.equal(await palette.evaluate(el => el === document.activeElement), true);
     await tool("قلم").click();
