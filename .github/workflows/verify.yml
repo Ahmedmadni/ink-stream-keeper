@@ -39,14 +39,14 @@ jobs:
           cp docs/WEB_RELEASE.txt .output/README.txt
           cd .output
           zip -qr ../MemoFlow-Web-1.2.12.zip .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MemoFlow-Web-Release
           path: MemoFlow-Web-1.2.12.zip
           if-no-files-found: error
       - name: Save UI review images
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: MemoFlow-UI-Checks
           path: |
@@ -92,7 +92,7 @@ jobs:
       - name: Write APK checksum
         run: sha256sum app-debug.apk > app-debug.apk.sha256
         working-directory: android/app/build/outputs/apk/debug
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MemoFlow-Android-Debug
           path: |
@@ -112,7 +112,7 @@ jobs:
           keytool -genkeypair -keystore "$MEMOFLOW_KEYSTORE_PATH" -storepass "$MEMOFLOW_KEYSTORE_PASSWORD" -keypass "$MEMOFLOW_KEY_PASSWORD" -alias "$MEMOFLOW_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 2 -dname "CN=MemoFlow CI candidate"
           cd android
           ./gradlew lintRelease testReleaseUnitTest assembleRelease bundleRelease --no-daemon
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MemoFlow-Android-Release-Candidate
           path: |
@@ -160,7 +160,7 @@ jobs:
       - name: Exercise the registered MSIX and its protocol callback
         shell: powershell
         run: ./scripts/test-msix.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MemoFlow-Microsoft-Store
           path: |
@@ -169,12 +169,12 @@ jobs:
             desktop-dist/store/AppxManifest.xml
             desktop-dist/store/store-identity.json
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MemoFlow-Windows-Release
           path: MemoFlow-Windows-1.2.12.zip
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: MemoFlow-Windows-UI-Checks

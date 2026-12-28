@@ -37,7 +37,7 @@ jobs:
       - name: Record integrity
         run: sha256sum app-debug.apk > app-debug.apk.sha256
         working-directory: android/app/build/outputs/apk/debug
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MemoFlow-Android-Test-${{ github.sha }}
           path: |
@@ -106,7 +106,7 @@ jobs:
         run: |
           ditto -c -k --sequesterRsrc --keepParent desktop-dist/MemoFlow-darwin-${{ matrix.arch }}/MemoFlow.app MemoFlow-darwin-${{ matrix.arch }}.zip
           shasum -a 256 MemoFlow-darwin-${{ matrix.arch }}.zip > MemoFlow-darwin-${{ matrix.arch }}.zip.sha256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MemoFlow-${{ matrix.target }}-${{ matrix.arch }}-${{ github.sha }}
           path: |
@@ -114,7 +114,7 @@ jobs:
             MemoFlow-${{ matrix.target }}-${{ matrix.arch }}.zip.sha256
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: MemoFlow-${{ matrix.target }}-${{ matrix.arch }}-UI-Checks
