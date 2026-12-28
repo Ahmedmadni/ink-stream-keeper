@@ -311,7 +311,7 @@ const until = async (predicate) => {
     await cards.waitFor();
     await page.getByRole("heading", { name: "ملخص المحاضرة الأولى" }).waitFor();
     const options = page.getByRole("button", { name: "خيارات المذكرات", exact: true });
-    const optionsDialog = page.getByRole("dialog", { name: "خيارات المذكرات", exact: true });
+    const optionsPanel = page.getByRole("region", { name: "خيارات المذكرات", exact: true });
     const favorites = page.getByRole("button", { name: "المفضلة", exact: true });
     const newNote = page.getByRole("button", { name: "مذكرة جديدة", exact: true });
     assert.ok(await newNote.isVisible());
@@ -324,8 +324,9 @@ const until = async (predicate) => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.ok(await favorites.isVisible());
     const newNoteBounds = await newNote.boundingBox(), importBounds = await importPdf.boundingBox();
-    assert.equal(newNoteBounds.y, importBounds.y, "both entry actions stay on the same row at 320px");
-    assert.ok(newNoteBounds.height >= 44 && importBounds.height >= 44);
+    assert.ok(Math.abs(newNoteBounds.y - importBounds.y) < 0.5, "both entry actions stay on the same row at 320px");
+    // Layout rounds to fractional device pixels on some hosts; keep the 44px target with a sub-pixel tolerance.
+    assert.ok(newNoteBounds.height >= 43.5 && importBounds.height >= 43.5);
     assert.ok(importBounds.x >= 0 && newNoteBounds.x + newNoteBounds.width <= 320);
     await page.screenshot({ path: resolve(artifacts, "freenotes-library-320.png"), animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
@@ -349,18 +350,35 @@ const until = async (predicate) => {
     await cards.waitFor();
     await options.focus();
     await page.keyboard.press("Enter");
-    await optionsDialog.waitFor();
-    assert.equal(await optionsDialog.getByRole("button", { name: "استيراد PDF", exact: true }).count(), 0);
-    await page.screenshot({ path: resolve(artifacts, "freenotes-options-mobile.png"), animations: "disabled" });
-    await optionsDialog.getByRole("radio", { name: "قائمة", exact: true }).check();
-    await optionsDialog.getByLabel("ترتيب المذكرات").selectOption("title");
+    await optionsPanel.waitFor();
+    assert.equal(await options.getAttribute("aria-expanded"), "true");
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    assert.equal(await options.innerText(), "");
+    assert.ok(await newNote.isVisible());
+    assert.ok(await cards.isVisible());
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert.ok((await options.boundingBox()).height >= 43.5);
+      await page.screenshot({ path: resolve(artifacts, `inline-library-options-${width}.png`), animations: "disabled" });
+    }
+    assert.equal(await optionsPanel.getByRole("button", { name: "استيراد PDF", exact: true }).count(), 0);
+    await optionsPanel.getByRole("radio", { name: "قائمة", exact: true }).check();
+    await optionsPanel.getByLabel("ترتيب المذكرات").selectOption("title");
     await page.keyboard.press("Escape");
-    await optionsDialog.waitFor({ state: "hidden" });
+    await optionsPanel.waitFor({ state: "hidden" });
     assert.equal(await options.evaluate((button) => document.activeElement === button), true);
     assert.equal(await page.getByText("مراجعة محاضرة الاقتصاد", { exact: true }).count(), 1);
     await options.click();
-    await optionsDialog.getByRole("button", { name: "قوالب الورق" }).click();
-    await page.screenshot({ path: resolve(artifacts, "freenotes-templates-mobile.png"), animations: "disabled" });
+    await optionsPanel.getByRole("button", { name: "قوالب الورق" }).click();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await page.getByRole("button", { name: "الرجوع إلى خيارات المذكرات" }).click();
+    await optionsPanel.getByRole("button", { name: "قوالب الورق" }).click();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.screenshot({ path: resolve(artifacts, `inline-library-paper-${width}.png`), animations: "disabled" });
+    }
     await page.getByRole("button", { name: "قالب نقاط" }).click();
     await page.waitForURL("**/notes/note-created-1");
     await page.locator('[data-notebook-paper="dots"]').waitFor();
