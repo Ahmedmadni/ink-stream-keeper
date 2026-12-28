@@ -303,6 +303,33 @@ const until = async (predicate) => {
     await page.getByRole("button", { name: "استخدام نسخة الخادم" }).click();
     await page.getByText("محفوظة في الخادم", { exact: true }).waitFor();
     assert.equal(await editor.innerText(), "نسختي التي لا أريد فقدانها");
+    // The save status must stay legible beside the header controls at narrow widths.
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const headerFit = await page.evaluate(() => {
+        const header = document.querySelector("header");
+        const status = header?.querySelector('[role="status"]');
+        if (!header || !status) return { error: "missing header status" };
+        const box = status.getBoundingClientRect();
+        const controls = [...header.querySelectorAll("a, button")].map((el) => el.getBoundingClientRect());
+        const overlap = controls.some((r) => !(r.right <= box.left + 0.5 || r.left >= box.right - 0.5 || r.bottom <= box.top + 0.5 || r.top >= box.bottom - 0.5));
+        return {
+          error: null,
+          overlap,
+          statusHeight: Math.round(box.height),
+          clipped: status.scrollWidth > status.clientWidth + 1,
+          overflow: document.documentElement.scrollWidth > innerWidth + 1,
+          text: status.innerText,
+        };
+      });
+      assert.equal(headerFit.error, null, `save status missing at ${width}px`);
+      assert.equal(headerFit.overlap, false, `save status overlaps a header control at ${width}px`);
+      assert.equal(headerFit.overflow, false, `header overflows the viewport at ${width}px`);
+      assert.equal(headerFit.clipped, false, `save status is clipped at ${width}px (${headerFit.text})`);
+      assert.ok(headerFit.statusHeight <= 24, `save status wraps at ${width}px (${headerFit.statusHeight}px tall)`);
+      await page.screenshot({ path: resolve(artifacts, `note-header-${width}.png`), animations: "disabled" });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("memoflow.note-draft.v1:")).length), 0);
 
     // An identity change during the debounce must not write using another account.
@@ -415,7 +442,16 @@ const until = async (predicate) => {
     assert.equal(decodeNotebook(created[0].content).pages[0].paper, "dots");
     await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
     await importPdf.click();
-    const input = page.getByLabel("ملف PDF", { exact: true });
+    const input = page.getByLabel("اختيار ملف PDF", { exact: true });
+    // The picker must read in Arabic, not as the browser's English file control.
+    const importDialogScope = page.getByRole("dialog", { name: "استيراد PDF للكتابة عليه" });
+    assert.ok(await importDialogScope.getByText("اختيار ملف PDF", { exact: true }).isVisible());
+    assert.ok(await importDialogScope.getByText("لم يُختر ملف بعد", { exact: true }).isVisible());
+    await page.screenshot({ path: resolve(artifacts, "pdf-import-picker-390.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.screenshot({ path: resolve(artifacts, "pdf-import-picker-320.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
     // Delay the first module load so cancellation is deterministic.
     let pdfModuleRequested = false;
     let releasePdfModule;
@@ -441,8 +477,9 @@ const until = async (predicate) => {
     releasePdfModule();
 
     await importPdf.click();
-    await input.waitFor();
+    await input.waitFor({ state: "attached" });
     assert.ok(await input.isEnabled());
+    assert.ok(await importDialog.getByText("اختيار ملف PDF", { exact: true }).isVisible());
     await input.setInputFiles({ name: "invalid.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
     await page.getByText("الملف المختار ليس PDF صالحًا.", { exact: true }).waitFor();
     assert.equal(created.length, 1);
@@ -457,7 +494,7 @@ const until = async (predicate) => {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.screenshot({ path: resolve(artifacts, "pdf-import-budget-320.png"), animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.ok(await input.isVisible());
+    assert.ok(await importDialog.getByText("اختيار ملف PDF", { exact: true }).isVisible());
     let releasePdfSave;
     holdPdfSave = new Promise((resolve) => { releasePdfSave = resolve; });
     await input.setInputFiles({ name: "ورقة دراسة.pdf", mimeType: "application/pdf", buffer: twoPagePdf() });
