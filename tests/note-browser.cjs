@@ -78,6 +78,36 @@ function twoPagePdf() {
   for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
   return Buffer.from(pdf + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
 }
+function densePdf(pageCount) {
+  // A scan-like study file: dense text lines on every page, so the image
+  // budget is reached well before the page cap.
+  const line = "Accounting lecture notes: conceptual framework, recognition criteria, measurement bases, presentation and disclosure requirements for financial statements and their notes. ";
+  const stream = `BT /F1 9 Tf 24 800 Td\n${Array.from({ length: 58 }, (_, i) => `(${line}${i + 1}) Tj 0 -13 Td`).join("\n")}\nET`;
+  const length = Buffer.byteLength(stream);
+  const pageIds = [], contentIds = [];
+  let next = 3;
+  for (let i = 0; i < pageCount; i++) { pageIds.push(next++); contentIds.push(next++); }
+  const fontId = next;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageCount} >>`,
+  ];
+  for (let i = 0; i < pageCount; i++) {
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentIds[i]} 0 R >>`);
+    objects.push(`<< /Length ${length} >>\nstream\n${stream}\nendstream`);
+  }
+  objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((object, i) => {
+    const offset = pdf.length;
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  return Buffer.from(pdf + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
 const decodeNotebook = (content) => JSON.parse(Buffer.from(/data-json="([^"]+)/.exec(content)[1], "base64").toString());
 let revision = 0;
 const nextTime = () => new Date(Date.UTC(2026, 9, 11, 0, 0, ++revision)).toISOString();
@@ -416,6 +446,18 @@ const until = async (predicate) => {
     await input.setInputFiles({ name: "invalid.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
     await page.getByText("الملف المختار ليس PDF صالحًا.", { exact: true }).waitFor();
     assert.equal(created.length, 1);
+    // The dialog states the real capacity, and a dense file says where it stopped.
+    assert.match(await importDialog.innerText(), /يتوقف على حجمها/);
+    await input.setInputFiles({ name: "كتاب كامل.pdf", mimeType: "application/pdf", buffer: densePdf(8) });
+    const budgetError = importDialog.getByText(/امتلأت مساحة صور الاستيراد عند الصفحة \d+ من 8\. لم يتغيّر ملفك الأصلي/);
+    await budgetError.waitFor({ timeout: 90000 });
+    assert.equal(created.length, 1);
+    await page.screenshot({ path: resolve(artifacts, "pdf-import-budget-390.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.screenshot({ path: resolve(artifacts, "pdf-import-budget-320.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await input.isVisible());
     let releasePdfSave;
     holdPdfSave = new Promise((resolve) => { releasePdfSave = resolve; });
     await input.setInputFiles({ name: "ورقة دراسة.pdf", mimeType: "application/pdf", buffer: twoPagePdf() });
@@ -663,7 +705,7 @@ const until = async (predicate) => {
     await page.screenshot({ path: resolve(artifacts, "resume-first-page-390.png"), animations: "disabled" });
     assert.deepEqual(errors, []);
     console.log("PASS: Notes library direct PDF entry and one-tap new note with typed text and emulated pen ink saved, category/favorites filters, content search, opening a result, clear filters, 320px layout, keyboard options focus, and list/ordering controls.");
-    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, two-page raster import, editor toolbar, pagination, responsive layout, reopen, and reopening at the stopped page without leaking it to another note.");
+    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, dense-file budget message, two-page raster import, editor toolbar, pagination, responsive layout, reopen, and reopening at the stopped page without leaking it to another note.");
     console.log(
       "PASS: note editor — serialized delayed writes, newer input retained, failed write/reload/retry, conflict/reload/explicit resolution, metadata CAS retry, identity guard, quota warning.",
     );
