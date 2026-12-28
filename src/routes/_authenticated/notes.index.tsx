@@ -216,7 +216,7 @@ function NotesPage({ userId }: { userId: string }) {
               onInteractOutside={(event) => { if (importOperation.current) event.preventDefault(); }}>
               <DialogHeader className="!text-start">
                 <DialogTitle>استيراد PDF للكتابة عليه</DialogTitle>
-                <DialogDescription>تُحوّل الصفحات على جهازك إلى صور داخل مذكرة جديدة تحفظ في MemoFlow. حتى 8 صفحات و8 ميجابايت. لا تُنقل الروابط ولا يبقى نص الملف قابلاً للتحديد.</DialogDescription>
+                <DialogDescription>تُحوّل الصفحات على جهازك إلى صور داخل مذكرة جديدة تحفظ في MemoFlow. الملف حتى 8 ميجابايت، وعدد الصفحات يتوقف على حجمها: الصفحات المليانة كلام تُستوعب حتى نحو 5 صفحات، والأخف أكثر. لا تُنقل الروابط ولا يبقى نص الملف قابلاً للتحديد.</DialogDescription>
               </DialogHeader>
               {importStatus ? (
                 <div className="min-w-0">
