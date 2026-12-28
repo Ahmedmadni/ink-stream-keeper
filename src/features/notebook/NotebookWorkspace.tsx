@@ -19,6 +19,7 @@ import { PenFavorites } from "./PenFavorites";
 import { InkColorPalette } from "./InkColorPalette";
 import { QuickFavoritePens } from "./QuickFavoritePens";
 import { readToolSettings,writeToolSettings,clearToolSettings,type ToolSettings } from "./tool-settings";
+import { readLastPage, writeLastPage, clampPage } from "./page-position";
 import type { PenPreset } from "./pen-favorites";
 import { InkStyleDialog,type InkStyleSession } from "./InkStyleDialog";
 import type { InkStylePreview } from "./ink-style";
@@ -199,9 +200,10 @@ type WorkspaceProps = {
   onAddAttachment?: (file: File) => void;
   filename: string;
   preferenceScope?: string;
+  pageScope?: string;
 };
 export function NotebookWorkspace(props:WorkspaceProps){return <ScopedNotebookWorkspace key={props.preferenceScope??"no-account"} {...props}/>;}
-function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,preferenceScope}:WorkspaceProps){
+function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,preferenceScope,pageScope}:WorkspaceProps){
   const [storedTools]=useState(()=>{try{return {value:preferenceScope?readToolSettings(window.localStorage,preferenceScope):null,error:false};}catch{return {value:null,error:true};}});
   const [rememberTools,setRememberTools]=useState(!!storedTools.value);
   const [toolSettingsError,setToolSettingsError]=useState(storedTools.error);
@@ -213,7 +215,13 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
   const [warning, setWarning] = useState("");
   const [recognitionSource, setRecognitionSource] = useState<{ page: NotebookPage; selection: Set<string> } | null>(null);
   const closeRecognition = useCallback(() => setRecognitionSource(null), []);
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => {
+    if (!pageScope) return 0;
+    try {
+      const saved = readLastPage(window.localStorage, pageScope);
+      return saved === null ? 0 : clampPage(saved, initial.book?.pages.length ?? 1);
+    } catch { return 0; }
+  });
   const [group, setGroup] = useState<PaletteGroup>("text");
   const [shapeTool, setShapeTool] = useState<ShapeTool>("line");
   const [inkMode, setInkMode] = useState<InkMode>("pen");
@@ -389,6 +397,12 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     cancelTransform();
     setIndex((prev) => Math.min(prev, Math.max(0, (next.book?.pages.length ?? 1) - 1)));
   }, [content, cancelTransform]);
+
+  const pageCount = book?.pages.length ?? 0;
+  useEffect(() => {
+    if (!pageScope || pageCount === 0) return;
+    try { writeLastPage(window.localStorage, pageScope, clampPage(index, pageCount)); } catch { /* a full or blocked store only loses the bookmark */ }
+  }, [pageScope, index, pageCount]);
 
   const commit = (next: Notebook, remember = true) => {
     try {
