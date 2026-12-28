@@ -225,13 +225,19 @@ function NotesPage({ userId }: { userId: string }) {
                 </div>
               ) : (
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium" htmlFor="notes-pdf-import">ملف PDF</label>
-                  <input id="notes-pdf-import" type="file" accept="application/pdf,.pdf"
-                    className="min-h-11 w-full min-w-0 rounded-xl border border-border px-2 py-2 text-sm file:me-2"
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0];
-                      if (file) void importFile(file);
-                    }} />
+                  <p className="text-sm font-medium">ملف PDF</p>
+                  <label
+                    className="flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card px-4 text-sm font-medium hover:bg-accent focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring"
+                  >
+                    <FileUp className="size-4 shrink-0" aria-hidden="true" />
+                    اختيار ملف PDF
+                    <input type="file" accept="application/pdf,.pdf" className="sr-only"
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        if (file) void importFile(file);
+                      }} />
+                  </label>
+                  <p className="text-xs text-muted-foreground">لم يُختر ملف بعد</p>
                 </div>
               )}
               {importStatus && <p role="status" className="text-sm text-muted-foreground">{importStatus}</p>}

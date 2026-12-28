@@ -130,7 +130,7 @@ function NoteEditor({ note }: { note: Note }) {
   return (
     <AppShell>
       {copyDialog&&!vaultLocked&&<VaultCopyDialog noteId={id} userId={note.user_id} controller={controller} onClose={()=>setCopyDialog(false)} onTextOnly={copyTextOnly}/>}
-      <header className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto_auto_auto_auto] items-center gap-1 px-4 pb-2 pt-2">
+      <header className="flex flex-wrap items-center gap-1 px-4 pb-2 pt-2">
         <Link
           to="/notes"
           className="grid size-10 shrink-0 place-items-center rounded-full border border-border bg-card"
@@ -138,10 +138,11 @@ function NoteEditor({ note }: { note: Note }) {
         >
           <ArrowRight className="size-5" />
         </Link>
-        <div className="min-w-0">
+        <div className="min-w-0 shrink sm:flex-1">
           <SaveStatus snapshot={snapshot} />
         </div>
 
+        <div className="ms-auto flex items-center gap-1">
           <ToolButton label="نسخ المذكرة إلى الخزنة"
             disabled={saveVaultCopy.isPending}
             onClick={async () => {
@@ -203,6 +204,7 @@ function NoteEditor({ note }: { note: Note }) {
         >
           <Trash2 className="size-[18px] text-destructive" />
         </button>
+        </div>
       </header>
 
       <div className="px-3 pt-1 sm:px-5">
@@ -489,10 +491,10 @@ function SaveStatus({ snapshot }: { snapshot: NoteSaveSnapshot }) {
   return (
     <span
       role="status"
-      className={`inline-flex items-center gap-1 text-[11px] font-semibold ${map.cls}`}
+      className={`inline-flex min-w-0 max-w-full items-center gap-1 text-[11px] font-semibold [&>svg]:shrink-0 ${map.cls}`}
     >
       {map.icon}
-      <span>{map.text}</span>
+      <span className="truncate">{map.text}</span>
     </span>
   );
 }
