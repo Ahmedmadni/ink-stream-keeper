@@ -8,7 +8,7 @@ const MAX_RASTER_DATA = 2_000_000; // Leave notebook space for handwriting and l
 /** Rasterize locally; persist ordinary v1 pages so older clients can open
  * them. Never persist PDF actions, links, attachments, or the source bytes. */
 export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPage: (done: number, total: number) => void) {
-  if (file.size > MAX_IMPORT_PDF_BYTES) throw new Error("حجم الملف أكبر من 8 ميجابايت.");
+  if (file.size > MAX_IMPORT_PDF_BYTES) throw new Error(`حجم الملف أكبر من ${MAX_IMPORT_PDF_BYTES / (1024 * 1024)} ميجابايت. قسّمه إلى أجزاء أصغر ثم استورد كل جزء.`);
   const header = await file.slice(0, 1024).text();
   if (!header.includes("%PDF-")) throw new Error("الملف المختار ليس PDF صالحًا.");
   const [pdf, worker] = await Promise.all([
@@ -27,7 +27,8 @@ export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPag
   try {
     const documentProxy = await task.promise;
     const count = documentProxy.numPages;
-    if (count < 1 || count > MAX_IMPORT_PDF_PAGES) throw new Error("اختر PDF من صفحة إلى 8 صفحات.");
+    if (count < 1 || count > MAX_IMPORT_PDF_PAGES)
+      throw new Error(`الملف ${count} صفحة، والحد ${MAX_IMPORT_PDF_PAGES} صفحات. قسّمه إلى أجزاء أصغر ثم استورد كل جزء.`);
     const pages: NotebookPage[] = [];
     let storage = 0;
     for (let number = 1; number <= count; number++) {
@@ -47,7 +48,8 @@ export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPag
         const image = canvas.toDataURL("image/jpeg", 0.87);
         if (!image.startsWith("data:image/jpeg;base64,")) throw new Error("تعذر تجهيز صورة الصفحة.");
         storage += image.length;
-        if (storage > MAX_RASTER_DATA) throw new Error("الصفحات أكبر من مساحة الدفتر المخصصة للاستيراد. جرّب ملفًا أصغر.");
+        if (storage > MAX_RASTER_DATA)
+          throw new Error(`امتلأت مساحة صور الاستيراد عند الصفحة ${number} من ${count}. لم يتغيّر ملفك الأصلي؛ جرّب ملفًا أصغر أو اقسمه إلى أجزاء.`);
         const width = Math.max(1, Math.floor(Math.min(landscape ? 900 : 650, (landscape ? 580 : 845) * source.width / source.height)));
         pages.push({
           ...createPage({ paper: "plain", orientation: landscape ? "landscape" : "portrait", tint: "white" }),
