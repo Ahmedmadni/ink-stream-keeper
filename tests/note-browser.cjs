@@ -602,7 +602,9 @@ const until = async (predicate) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.screenshot({ path: resolve(artifacts, "freenotes-editor-desktop.png"), animations: "disabled" });
     await page.reload();
-    await page.getByAltText("صفحة PDF 1", { exact: true }).waitFor();
+    // A reload on this device keeps the reader on the page they stopped on.
+    await page.getByAltText("صفحة PDF 2", { exact: true }).waitFor();
+    await page.getByLabel("الصفحة 2 من 2").waitFor();
     // This stays a single action on the library, without opening options or a template chooser.
     await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -631,9 +633,37 @@ const until = async (predicate) => {
     await until(() => decodeNotebook(created[2].content).pages[0].strokes.length === 1);
     assert.ok(decodeNotebook(created[2].content).pages[0].html.includes("ملاحظات المحاضرة"));
     await page.screenshot({ path: resolve(artifacts, "freenotes-new-note-mobile.png"), animations: "disabled" });
+    // A note reopens on the page the reader stopped on, on this device only.
+    const backToLibrary = page.getByRole("link", { name: "العودة للمذكرات", exact: true });
+    await backToLibrary.click();
+    const studyCard = page.getByRole("link").filter({ has: page.getByRole("heading", { name: "ورقة دراسة" }) });
+    await studyCard.click();
+    await page.waitForURL("**/notes/note-created-2");
+    const previousPage = page.getByRole("button", { name: "الصفحة السابقة" });
+    while (!(await previousPage.isDisabled())) await previousPage.click();
+    await page.getByLabel("الصفحة 1 من 2").waitFor();
+    await page.getByRole("button", { name: "الصفحة التالية" }).click();
+    await page.getByLabel("الصفحة 2 من 2").waitFor();
+    await backToLibrary.click();
+    await studyCard.click();
+    await page.waitForURL("**/notes/note-created-2");
+    await page.getByLabel("الصفحة 2 من 2").waitFor();
+    await page.screenshot({ path: resolve(artifacts, "resume-stopped-page-390.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.reload();
+    await page.getByLabel("الصفحة 2 من 2").waitFor();
+    await page.screenshot({ path: resolve(artifacts, "resume-stopped-page-320.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith("memoflow.page-position.v1:"))));
+    await backToLibrary.click();
+    const dotsCard = page.locator('a[href="/notes/note-created-1"]');
+    await dotsCard.click();
+    await page.waitForURL("**/notes/note-created-1");
+    await page.getByLabel("الصفحة 1 من 1").waitFor();
+    await page.screenshot({ path: resolve(artifacts, "resume-first-page-390.png"), animations: "disabled" });
     assert.deepEqual(errors, []);
     console.log("PASS: Notes library direct PDF entry and one-tap new note with typed text and emulated pen ink saved, category/favorites filters, content search, opening a result, clear filters, 320px layout, keyboard options focus, and list/ordering controls.");
-    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, two-page raster import, editor toolbar, pagination, responsive layout, and reopen.");
+    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, two-page raster import, editor toolbar, pagination, responsive layout, reopen, and reopening at the stopped page without leaking it to another note.");
     console.log(
       "PASS: note editor — serialized delayed writes, newer input retained, failed write/reload/retry, conflict/reload/explicit resolution, metadata CAS retry, identity guard, quota warning.",
     );
