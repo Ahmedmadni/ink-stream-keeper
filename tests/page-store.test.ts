@@ -193,3 +193,33 @@ describe("spilling one import", () => {
     expect(rows).toHaveLength(0);
   });
 });
+
+describe("spill switch and budget", () => {
+  test("spilling is on unless a device opts out", async () => {
+    const { pageSpillEnabled, PAGE_SPILL_FLAG } = await import("../src/features/notebook/page-store");
+    const store = new Map();
+    globalThis.window = { localStorage: {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+    } } as unknown as Window & typeof globalThis;
+    expect(pageSpillEnabled()).toBe(true);
+    store.set(PAGE_SPILL_FLAG, "0");
+    expect(pageSpillEnabled()).toBe(false);
+  });
+
+  test("the inline budget can be lowered but never raised past the default", async () => {
+    const { pageInlineBudget, PAGE_BUDGET_FLAG, MIN_INLINE_BUDGET } = await import("../src/features/notebook/page-store");
+    const store = new Map();
+    globalThis.window = { localStorage: {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+    } } as unknown as Window & typeof globalThis;
+    expect(pageInlineBudget(700_000)).toBe(700_000);
+    store.set(PAGE_BUDGET_FLAG, "120000");
+    expect(pageInlineBudget(700_000)).toBe(120_000);
+    store.set(PAGE_BUDGET_FLAG, "900000");
+    expect(pageInlineBudget(700_000)).toBe(700_000);
+    store.set(PAGE_BUDGET_FLAG, String(MIN_INLINE_BUDGET - 1));
+    expect(pageInlineBudget(700_000)).toBe(700_000);
+  });
+});
