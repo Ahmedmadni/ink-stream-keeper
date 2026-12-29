@@ -130,16 +130,32 @@ function NotesPage({ userId }: { userId: string }) {
     try {
       const { importPdfAsNotebook } = await import("@/features/notebook/pdf-import");
       controller.signal.throwIfAborted();
-      const content = await importPdfAsNotebook(file, controller.signal, (done, count) => setImportStatus(`تجهيز الصفحات: ${done} من ${count}`));
+      const result = await importPdfAsNotebook(file, controller.signal, (done, count) => setImportStatus(`تجهيز الصفحات: ${done} من ${count}`));
       controller.signal.throwIfAborted();
+      const spilled = result.spill.pages;
+      if (spilled.length > 0) {
+        // Upload first: a note must never be created pointing at missing pages.
+        setImportStatus(`جارٍ رفع الصفحات: ${spilled.length}`);
+        const { uploadSpilledPages } = await import("@/features/notebook/page-store-supabase");
+        await uploadSpilledPages(result.spill.batchId, spilled);
+        controller.signal.throwIfAborted();
+      }
       operation.saving = true;
       setImportSaving(true);
       setImportStatus("جارٍ حفظ المذكرة…");
       const note = await addNote.mutateAsync({
         title: file.name.replace(/\.pdf$/i, "").trim().slice(0, 160) || "مستند PDF",
-        content,
+        content: result.content,
         categoryId: cat === "all" ? null : cat,
       });
+      if (spilled.length > 0) {
+        try {
+          const { registerSpilledPages } = await import("@/features/notebook/page-store-supabase");
+          await registerSpilledPages(note.id, result.spill.batchId, spilled);
+        } catch {
+          toast.error("حُفظت المذكرة، لكن لم تُسجَّل صفحاتها للنسخ الاحتياطي. لا تُحذف الصفحات من الخادم.");
+        }
+      }
       if (!controller.signal.aborted) {
         setImportOpen(false);
         try {
