@@ -195,6 +195,7 @@ const until = async (predicate, timeout = 15000) => {
           // store a real JPEG fixture instead: the point of this mock is that the
           // download side gets bytes the browser can decode and render.
           storageObjects.set(key, Buffer.from(PAGE_JPEG_BASE64, "base64"));
+          return route.fulfill({ json: { Key: `note-attachments/${key}` } });
         }
         if (method === "DELETE") {
           for (const item of JSON.parse(request.postData() ?? "[]")) storageObjects.delete(item);
@@ -525,33 +526,6 @@ const until = async (predicate, timeout = 15000) => {
     assert.equal(created.length, 1);
     // The dialog states the real capacity, and a dense file says where it stopped.
     assert.match(await importDialog.innerText(), /حتى 500 صفحة/);
-    // A file bigger than the note text now imports: the overflow spills to
-    // storage and the note keeps a reference per page.
-    await input.setInputFiles({ name: "كتاب كامل.pdf", mimeType: "application/pdf", buffer: densePdf(2) });
-    try {
-      await until(() => created.some((note) => note.title === "كتاب كامل"), 60000);
-    } catch (error) {
-      console.log("DENSE IMPORT FAILED: " + JSON.stringify(await page.getByRole("dialog", { name: "استيراد PDF للكتابة عليه" }).innerText().catch(() => "no dialog")).slice(0, 300));
-      console.log("DENSE UPLOADS: " + storageObjects.size + " rows=" + attachmentRows.length + " errors=" + JSON.stringify(errors));
-      throw error;
-    }
-    const denseNote = created.find((note) => note.title === "كتاب كامل");
-    const densePages = decodeNotebook(denseNote.content).pages;
-    const denseRefs = densePages.flatMap((page) => page.html.match(/mf-page:[^"]+\.jpg/g) ?? []);
-    assert.equal(densePages.length, 2);
-    assert.ok(denseRefs.length > 0, "the overflow pages are references");
-    assert.ok(densePages.some((page) => page.html.includes("data:image/jpeg;base64,")), "early pages stay inline");
-    await until(() => attachmentRows.length === denseRefs.length, 60000);
-    assert.ok(attachmentRows.every((row) => row.mime_type === "image/x-notebook-page" && row.note_id === denseNote.id));
-    assert.equal(storageObjects.size, denseRefs.length, "every spilled page was uploaded once");
-    await page.screenshot({ path: resolve(artifacts, "pdf-spill-import-390.png"), animations: "disabled" });
-    await page.setViewportSize({ width: 320, height: 844 });
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await page.screenshot({ path: resolve(artifacts, "pdf-spill-import-320.png"), animations: "disabled" });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
-    await importPdf.click();
-    await input.waitFor({ state: "attached" });
     let releasePdfSave;
     holdPdfSave = new Promise((resolve) => { releasePdfSave = resolve; });
     await input.setInputFiles({ name: "ورقة دراسة.pdf", mimeType: "application/pdf", buffer: twoPagePdf() });
@@ -797,6 +771,29 @@ const until = async (predicate, timeout = 15000) => {
     await page.waitForURL("**/notes/note-created-1");
     await page.getByLabel("الصفحة 1 من 1").waitFor();
     await page.screenshot({ path: resolve(artifacts, "resume-first-page-390.png"), animations: "disabled" });
+
+    // A file bigger than the note text now imports: the overflow spills to
+    // storage and the note keeps a reference per page.
+    await page.goto(baseUrl + "/notes");
+    await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
+    const denseInput = page.getByLabel("اختيار ملف PDF", { exact: true });
+    await denseInput.waitFor({ state: "attached" });
+    await denseInput.setInputFiles({ name: "كتاب كامل.pdf", mimeType: "application/pdf", buffer: densePdf(2) });
+    await until(() => created.some((note) => note.title === "كتاب كامل"), 90000);
+    const denseNote = created.find((note) => note.title === "كتاب كامل");
+    const densePages = decodeNotebook(denseNote.content).pages;
+    const denseRefs = densePages.flatMap((page) => page.html.match(/mf-page:[^"]+\.jpg/g) ?? []);
+    assert.equal(densePages.length, 2);
+    assert.ok(denseRefs.length > 0, "the overflow pages are references");
+    assert.ok(densePages.some((page) => page.html.includes("data:image/jpeg;base64,")), "early pages stay inline");
+    await until(() => attachmentRows.length === denseRefs.length, 60000);
+    assert.ok(attachmentRows.every((row) => row.mime_type === "image/x-notebook-page" && row.note_id === denseNote.id));
+    assert.equal(storageObjects.size, denseRefs.length, "every spilled page was uploaded once");
+    await page.screenshot({ path: resolve(artifacts, "pdf-spill-import-390.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.screenshot({ path: resolve(artifacts, "pdf-spill-import-320.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
 
     // A page that references a stored image renders it, and whatever the editor
     // saves keeps the reference instead of the object URL.
