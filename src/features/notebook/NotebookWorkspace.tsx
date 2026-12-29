@@ -15,6 +15,7 @@ import { STICKER_GROUPS, stickerIcon, searchStickers } from "./sticker-packs";
 import { stabilizePen } from "./pen-stabilizer";
 import { PenResponsePreview } from "./PenResponsePreview";
 import { PenCalibration } from "./PenCalibration";
+import { usePageRefs } from "./use-page-refs";
 import { PenFavorites } from "./PenFavorites";
 import { InkColorPalette } from "./InkColorPalette";
 import { QuickFavoritePens } from "./QuickFavoritePens";
@@ -398,6 +399,7 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
     setIndex((prev) => Math.min(prev, Math.max(0, (next.book?.pages.length ?? 1) - 1)));
   }, [content, cancelTransform]);
 
+  const pageRefs = usePageRefs(book?.pages ?? []);
   const pageCount = book?.pages.length ?? 0;
   useEffect(() => {
     if (!pageScope || pageCount === 0) return;
@@ -1344,8 +1346,8 @@ function ScopedNotebookWorkspace({content,onChange,onAddAttachment,filename,pref
             transform: `scale(${displayScale})`, transformOrigin: "top left" }}>
           <PaperGuides page={page}/>
           <div className="notebook-content absolute z-10">
-            <RichEditor key={page.id} value={page.html}
-              onChange={(html) => updatePage((p) => ({ ...p, html }))}
+            <RichEditor key={page.id} value={pageRefs.display(page.html)}
+              onChange={(html) => updatePage((p) => ({ ...p, html: pageRefs.restore(html) }))}
               onAddAttachment={onAddAttachment} toolbarMode="none"
               onEditorReady={handleEditor}
               paperMode placeholder="ابدأ الكتابة في هذه الصفحة..." />
