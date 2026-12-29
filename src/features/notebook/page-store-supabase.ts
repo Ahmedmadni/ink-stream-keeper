@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { PAGE_IMAGE_MIME, pageObjectPath, type PageStorePort } from "./page-store";
+import { PAGE_IMAGE_MIME, pageObjectPath, type PageImage, type PageStorePort } from "./page-store";
 
 const BUCKET = "note-attachments";
 
@@ -60,4 +60,22 @@ export function createSupabasePageStore(): PageStorePort {
       if (error) throw error;
     },
   };
+}
+
+async function pageStoreUser(): Promise<string> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) throw new Error("غير مسجل الدخول");
+  return data.user.id;
+}
+
+/** Uploads the pages of one import that did not fit the note text. */
+export async function uploadSpilledPages(batchId: string, pages: PageImage[]): Promise<void> {
+  const { uploadPageImages } = await import("./page-store");
+  await uploadPageImages(createSupabasePageStore(), { uid: await pageStoreUser(), batchId, pages });
+}
+
+/** Registers uploaded pages against the note that now holds their references. */
+export async function registerSpilledPages(noteId: string, batchId: string, pages: PageImage[]): Promise<void> {
+  const { registerPageImages } = await import("./page-store");
+  await registerPageImages(createSupabasePageStore(), { uid: await pageStoreUser(), batchId, noteId, pages });
 }

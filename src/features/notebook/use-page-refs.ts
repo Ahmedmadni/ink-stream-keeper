@@ -9,8 +9,18 @@ import { loadPageImage } from "./page-store-supabase";
  * URL. Every outgoing page HTML is translated back, so autosave never writes a
  * blob URL. Notes without references take the fast path and see no change.
  */
+/**
+ * One resolver per session: an object URL must outlive a remount, and a
+ * StrictMode mount-cleanup-mount cycle must not revoke the pages it just made.
+ */
+let sharedResolver: ReturnType<typeof createPageRefResolver> | null = null;
+function pageResolver() {
+  sharedResolver ??= createPageRefResolver(loadPageImage);
+  return sharedResolver;
+}
+
 export function usePageRefs(pages: { html: string }[]) {
-  const resolver = useMemo(() => createPageRefResolver(loadPageImage), []);
+  const resolver = useMemo(pageResolver, []);
   const [, bump] = useState(0);
   const requested = useRef(new Set<string>());
 
@@ -28,8 +38,6 @@ export function usePageRefs(pages: { html: string }[]) {
       live = false;
     };
   }, [pages, resolver]);
-
-  useEffect(() => () => resolver.clear(), [resolver]);
 
   return resolver;
 }

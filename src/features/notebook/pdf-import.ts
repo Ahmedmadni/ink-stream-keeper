@@ -1,14 +1,37 @@
 import { createPage, serializeNotebook, type NotebookPage } from "./model";
 import { pdfPreviewScale } from "./vault-pdf-policy";
+import { makePageRef, pageSpillEnabled, type PageImage } from "./page-store";
 
 export const MAX_IMPORT_PDF_BYTES = 8 * 1024 * 1024;
 export const MAX_IMPORT_PDF_PAGES = 8;
 const MAX_RASTER_DATA = 2_000_000; // Leave notebook space for handwriting and later edits.
 
+/** Ceilings that apply only when pages can spill to storage instead of the note text. */
+export const MAX_IMPORT_PDF_BYTES_SPILLED = 64 * 1024 * 1024;
+export const MAX_IMPORT_PDF_PAGES_SPILLED = 500;
+/**
+ * When pages can spill, keep the inline part small on purpose: the note text is
+ * also copied into the local draft store, whose quota is about 5 MB per origin.
+ * Two dense pages inline already make a draft record that cannot be written.
+ */
+const INLINE_BUDGET_SPILLED = 700_000;
+
+export type PdfImportResult = {
+  content: string;
+  /** Pages that did not fit the note text; the caller uploads them to storage. */
+  spill: { batchId: string; pages: PageImage[] };
+};
+
 /** Rasterize locally; persist ordinary v1 pages so older clients can open
  * them. Never persist PDF actions, links, attachments, or the source bytes. */
-export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPage: (done: number, total: number) => void) {
-  if (file.size > MAX_IMPORT_PDF_BYTES) throw new Error(`حجم الملف أكبر من ${MAX_IMPORT_PDF_BYTES / (1024 * 1024)} ميجابايت. قسّمه إلى أجزاء أصغر ثم استورد كل جزء.`);
+export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPage: (done: number, total: number) => void): Promise<PdfImportResult> {
+  const spillAllowed = pageSpillEnabled();
+  const byteCeiling = spillAllowed ? MAX_IMPORT_PDF_BYTES_SPILLED : MAX_IMPORT_PDF_BYTES;
+  const pageCeiling = spillAllowed ? MAX_IMPORT_PDF_PAGES_SPILLED : MAX_IMPORT_PDF_PAGES;
+  const inlineBudget = spillAllowed ? INLINE_BUDGET_SPILLED : MAX_RASTER_DATA;
+  const batchId = crypto.randomUUID();
+  const spilled: PageImage[] = [];
+  if (file.size > byteCeiling) throw new Error(`حجم الملف أكبر من ${byteCeiling / (1024 * 1024)} ميجابايت. قسّمه إلى أجزاء أصغر ثم استورد كل جزء.`);
   const header = await file.slice(0, 1024).text();
   if (!header.includes("%PDF-")) throw new Error("الملف المختار ليس PDF صالحًا.");
   const [pdf, worker] = await Promise.all([
@@ -27,8 +50,8 @@ export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPag
   try {
     const documentProxy = await task.promise;
     const count = documentProxy.numPages;
-    if (count < 1 || count > MAX_IMPORT_PDF_PAGES)
-      throw new Error(`الملف ${count} صفحة، والحد ${MAX_IMPORT_PDF_PAGES} صفحات. قسّمه إلى أجزاء أصغر ثم استورد كل جزء.`);
+    if (count < 1 || count > pageCeiling)
+      throw new Error(`الملف ${count} صفحة، والحد ${pageCeiling} صفحة. قسّمه إلى أجزاء أصغر ثم استورد كل جزء.`);
     const pages: NotebookPage[] = [];
     let storage = 0;
     for (let number = 1; number <= count; number++) {
@@ -47,13 +70,23 @@ export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPag
         signal.throwIfAborted();
         const image = canvas.toDataURL("image/jpeg", 0.87);
         if (!image.startsWith("data:image/jpeg;base64,")) throw new Error("تعذر تجهيز صورة الصفحة.");
-        storage += image.length;
-        if (storage > MAX_RASTER_DATA)
-          throw new Error(`امتلأت مساحة صور الاستيراد عند الصفحة ${number} من ${count}. لم يتغيّر ملفك الأصلي؛ جرّب ملفًا أصغر أو اقسمه إلى أجزاء.`);
+        // The note text keeps room for handwriting: once the inline budget is
+        // spent, the page spills to storage instead of failing the import.
+        let imageSource = image;
+        if (storage + image.length > inlineBudget) {
+          if (!spillAllowed)
+            throw new Error(`امتلأت مساحة صور الاستيراد عند الصفحة ${number} من ${count}. لم يتغيّر ملفك الأصلي؛ جرّب ملفًا أصغر أو اقسمه إلى أجزاء.`);
+          const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((value) => resolve(value), "image/jpeg", 0.87));
+          if (!blob) throw new Error("تعذر تجهيز صورة الصفحة.");
+          spilled.push({ index: number, blob });
+          imageSource = makePageRef(batchId, number);
+        } else {
+          storage += image.length;
+        }
         const width = Math.max(1, Math.floor(Math.min(landscape ? 900 : 650, (landscape ? 580 : 845) * source.width / source.height)));
         pages.push({
           ...createPage({ paper: "plain", orientation: landscape ? "landscape" : "portrait", tint: "white" }),
-          html: `<img src="${image}" alt="صفحة PDF ${number}" width="${width}"><p></p>`,
+          html: `<img src="${imageSource}" alt="صفحة PDF ${number}" width="${width}"><p></p>`,
         });
         onPage(number, count);
       } finally {
@@ -62,7 +95,7 @@ export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPag
         canvas.height = 0;
       }
     }
-    return serializeNotebook({ version: 1, pages });
+    return { content: serializeNotebook({ version: 1, pages }), spill: { batchId, pages: spilled } };
   } finally {
     signal.removeEventListener("abort", dispose);
     dispose();

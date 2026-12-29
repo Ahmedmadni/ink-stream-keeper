@@ -11,6 +11,22 @@
  */
 
 export const PAGE_IMAGE_MIME = "image/x-notebook-page";
+
+/**
+ * Production switch for spilling pages out of the note text. Off by default:
+ * with it off the importer behaves exactly as before, because a client that
+ * cannot read a reference (an installed APK, a cached web bundle) would show a
+ * broken page. It flips on when a build that reads references is published.
+ */
+export const PAGE_SPILL_FLAG = "memoflow.page-spill.v1";
+
+export function pageSpillEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(PAGE_SPILL_FLAG) === "1";
+  } catch {
+    return false;
+  }
+}
 export const PAGE_REF_PREFIX = "mf-page:";
 export const PAGE_FOLDER = "notebook-pages";
 
@@ -78,31 +94,50 @@ export type PageStorePort = {
   deleteRows(ids: string[]): Promise<void>;
 };
 
+/** Uploads spilled pages. Returns the reference for each page, in order. */
+export async function uploadPageImages(
+  port: PageStorePort,
+  input: { uid: string; batchId: string; pages: PageImage[] },
+): Promise<string[]> {
+  const refs: string[] = [];
+  for (const page of input.pages) {
+    const ref = makePageRef(input.batchId, page.index);
+    await port.upload(pageObjectPath(input.uid, ref), page.blob);
+    refs.push(ref);
+  }
+  return refs;
+}
+
 /**
- * Uploads the spilled pages of one import and registers them so backup,
- * restore and storage accounting see them as ordinary attachments.
- * Rows are written only after every upload succeeded: a failed import must not
- * leave a note that points at objects which do not exist.
+ * Registers uploaded pages as attachment rows, so backup, restore and storage
+ * accounting see them like any other attachment.
+ */
+export async function registerPageImages(
+  port: PageStorePort,
+  input: { uid: string; batchId: string; noteId: string; pages: PageImage[] },
+): Promise<void> {
+  if (input.pages.length === 0) return;
+  await port.insertRows(
+    input.pages.map((page) => ({
+      noteId: input.noteId,
+      name: `page-${String(page.index).padStart(4, "0")}.jpg`,
+      sizeBytes: page.blob.size,
+      storagePath: pageObjectPath(input.uid, makePageRef(input.batchId, page.index)),
+    })),
+  );
+}
+
+/**
+ * Uploads and registers in one call. Rows are written only after every upload
+ * succeeded: a failed import must not leave a note pointing at objects that do
+ * not exist.
  */
 export async function storePageImages(
   port: PageStorePort,
   input: { uid: string; batchId: string; noteId: string; pages: PageImage[] },
 ): Promise<string[]> {
-  const refs: string[] = [];
-  const rows: Omit<PageRow, "id">[] = [];
-  for (const page of input.pages) {
-    const ref = makePageRef(input.batchId, page.index);
-    const path = pageObjectPath(input.uid, ref);
-    await port.upload(path, page.blob);
-    refs.push(ref);
-    rows.push({
-      noteId: input.noteId,
-      name: `page-${String(page.index).padStart(4, "0")}.jpg`,
-      sizeBytes: page.blob.size,
-      storagePath: path,
-    });
-  }
-  if (rows.length > 0) await port.insertRows(rows);
+  const refs = await uploadPageImages(port, input);
+  await registerPageImages(port, input);
   return refs;
 }
 
