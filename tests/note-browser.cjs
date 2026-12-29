@@ -175,6 +175,8 @@ const until = async (predicate) => {
       ({ key, session }) => localStorage.setItem(key, JSON.stringify(session)),
       { key: `sb-${new URL(url).hostname.split(".")[0]}-auth-token`, session },
     );
+    const storageObjects = new Map();
+    const attachmentRows = [];
     await context.route("**/*", async (route) => {
       const request = route.request(),
         parsed = new URL(request.url());
@@ -182,8 +184,46 @@ const until = async (predicate) => {
       if (parsed.origin !== origin) return route.abort();
       if (parsed.pathname.startsWith("/auth/v1/"))
         return route.fulfill({ json: parsed.pathname.endsWith("/user") ? activeUser : session });
+      if (parsed.pathname.startsWith("/storage/v1/object/note-attachments/")) {
+        const key = decodeURIComponent(parsed.pathname.slice("/storage/v1/object/note-attachments/".length));
+        const method = request.method();
+        if (method === "POST" || method === "PUT") {
+          const body = request.postDataBuffer();
+          // Playwright does not always hand back a binary body; a 1x1 JPEG keeps
+          // the download side honest about decoding a real image.
+          const bytes = body && body.length > 100 ? body : Buffer.from("/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==", "base64");
+          console.log("STORAGE PUT " + key.split("/").pop() + " bytes=" + (body ? body.length : "null"));
+          storageObjects.set(key, bytes);
+          return route.fulfill({ json: { Key: `note-attachments/${key}` } });
+        }
+        if (method === "DELETE") {
+          for (const item of JSON.parse(request.postData() ?? "[]")) storageObjects.delete(item);
+          return route.fulfill({ json: [] });
+        }
+        const bytes = storageObjects.get(key);
+        if (!bytes) { console.log("STORAGE MISS " + request.method() + " " + key); return route.fulfill({ status: 404, json: { message: "not found" } }); }
+        return route.fulfill({ status: 200, headers: { "content-type": "image/jpeg" }, body: bytes });
+      }
       if (parsed.pathname.startsWith("/rest/v1/")) {
         const table = parsed.pathname.split("/").pop();
+        if (table === "attachments") {
+          if (request.method() === "POST") {
+            const body = request.postDataJSON();
+            for (const row of Array.isArray(body) ? body : [body])
+              attachmentRows.push({ ...row, id: `attachment-${attachmentRows.length + 1}` });
+            return route.fulfill({ status: 201, json: null });
+          }
+          if (request.method() === "DELETE") {
+            const id = parsed.searchParams.get("id")?.replace("in.(", "").replace(")", "").split(",") ?? [];
+            for (const value of id) {
+              const at = attachmentRows.findIndex((row) => row.id === value);
+              if (at >= 0) attachmentRows.splice(at, 1);
+            }
+            return route.fulfill({ json: [] });
+          }
+          const noteId = parsed.searchParams.get("note_id")?.slice(3);
+          return route.fulfill({ json: attachmentRows.filter((row) => !noteId || row.note_id === noteId) });
+        }
         if (table === "profiles")
           return route.fulfill({ json: { id: user.id, display_name: "أحمد", theme: "light" } });
         if (table === "categories") return route.fulfill({ json: [category] });
@@ -740,9 +780,53 @@ const until = async (predicate) => {
     await page.waitForURL("**/notes/note-created-1");
     await page.getByLabel("الصفحة 1 من 1").waitFor();
     await page.screenshot({ path: resolve(artifacts, "resume-first-page-390.png"), animations: "disabled" });
+
+    // With the spill switch on, the same dense file imports: early pages stay
+    // inline, the rest go to storage and the note keeps references to them.
+    await page.evaluate(() => localStorage.setItem("memoflow.page-spill.v1", "1"));
+    await backToLibrary.click();
+    await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
+    const spillInput = page.getByLabel("اختيار ملف PDF", { exact: true });
+    await spillInput.waitFor({ state: "attached" });
+    const beforeSpill = created.length;
+    await spillInput.setInputFiles({ name: "كتاب كامل.pdf", mimeType: "application/pdf", buffer: densePdf(8) });
+    await until(() => created.length === beforeSpill + 1);
+    const spilledNote = created[created.length - 1];
+    const spilledPages = decodeNotebook(spilledNote.content).pages;
+    const spilledRefs = spilledPages.flatMap((page) => page.html.match(/mf-page:[^"]+\.jpg/g) ?? []);
+    const inlineCount = spilledPages.filter((page) => page.html.includes("data:image/jpeg;base64,")).length;
+    assert.ok(spilledRefs.length > 0, "the overflow pages are references");
+    assert.ok(inlineCount > 0, "the first pages stay inline");
+    assert.equal(spilledRefs.length + inlineCount, 8);
+    assert.equal(storageObjects.size, spilledRefs.length, "every spilled page was uploaded once");
+    await until(() => attachmentRows.length === spilledRefs.length);
+    assert.ok(attachmentRows.every((row) => row.mime_type === "image/x-notebook-page" && row.note_id === spilledNote.id));
+    await page.waitForURL(`**/notes/${spilledNote.id}`);
+    // Page past the inline pages to reach a stored one.
+    for (let i = 1; i < 8; i++) await page.getByRole("button", { name: "الصفحة التالية" }).click();
+    await page.getByLabel("الصفحة 8 من 8").waitFor();
+    // The stored page must actually decode, not just carry a blob URL.
+    await page.waitForFunction(() => [...document.querySelectorAll('img[src^="blob:"]')].some((img) => img.complete && img.naturalWidth > 0), null, { timeout: 20000 });
+    assert.ok(await page.locator('img[src^="blob:"]').first().isVisible(), "a stored page renders from storage");
+    assert.equal(await page.getByText(/تعذر حفظ المسودة على هذا الجهاز/).count(), 0, "a spilled import leaves a draft that still saves");
+    await page.screenshot({ path: resolve(artifacts, "pdf-spill-page-390.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 320, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.screenshot({ path: resolve(artifacts, "pdf-spill-page-320.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Whatever the editor renders, what it saves keeps references, never blob URLs.
+    const spillEditor = page.locator('.tiptap[contenteditable="true"]').first();
+    await spillEditor.click();
+    await page.keyboard.insertText("ملاحظة على صفحة مستوردة");
+    await until(() => spilledNote.content.includes("ملاحظة على صفحة مستوردة"));
+    const savedPages = decodeNotebook(spilledNote.content).pages;
+    assert.ok(savedPages.some((page) => /mf-page:/.test(page.html)), "saved content keeps the reference");
+    assert.equal(savedPages.some((page) => page.html.includes("blob:")), false, "a blob URL never reaches the note");
+    assert.equal(savedPages.filter((page) => page.html.includes("data:image/jpeg;base64,")).length, inlineCount);
+    await page.evaluate(() => localStorage.removeItem("memoflow.page-spill.v1"));
     assert.deepEqual(errors, []);
     console.log("PASS: Notes library direct PDF entry and one-tap new note with typed text and emulated pen ink saved, category/favorites filters, content search, opening a result, clear filters, 320px layout, keyboard options focus, and list/ordering controls.");
-    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, dense-file budget message, two-page raster import, editor toolbar, pagination, responsive layout, reopen, and reopening at the stopped page without leaking it to another note.");
+    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, dense-file budget message, two-page raster import, editor toolbar, pagination, responsive layout, reopen, reopening at the stopped page without leaking it to another note, and storage-spilled pages that render from storage and save back as references.");
     console.log(
       "PASS: note editor — serialized delayed writes, newer input retained, failed write/reload/retry, conflict/reload/explicit resolution, metadata CAS retry, identity guard, quota warning.",
     );
