@@ -13,18 +13,36 @@
 export const PAGE_IMAGE_MIME = "image/x-notebook-page";
 
 /**
- * Production switch for spilling pages out of the note text. Off by default:
- * with it off the importer behaves exactly as before, because a client that
- * cannot read a reference (an installed APK, a cached web bundle) would show a
- * broken page. It flips on when a build that reads references is published.
+ * Pages beyond the inline budget spill to storage. This is on by default: the
+ * editor keeps references intact even in older builds, so a note written here
+ * survives an old client (it shows the page blank, it does not destroy the
+ * reference). An escape hatch stays for a device that must not spill:
+ * localStorage["memoflow.page-spill.v1"] = "0".
  */
 export const PAGE_SPILL_FLAG = "memoflow.page-spill.v1";
 
+/**
+ * Optional override for how much of the note text a single import may fill
+ * before spilling, so a device with little local space can keep drafts small.
+ */
+export const PAGE_BUDGET_FLAG = "memoflow.page-spill-budget.v1";
+export const MIN_INLINE_BUDGET = 40_000;
+
+export function pageInlineBudget(fallback: number): number {
+  try {
+    const raw = Number(window.localStorage.getItem(PAGE_BUDGET_FLAG));
+    if (Number.isFinite(raw) && raw >= MIN_INLINE_BUDGET && raw <= fallback) return Math.floor(raw);
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function pageSpillEnabled(): boolean {
   try {
-    return window.localStorage.getItem(PAGE_SPILL_FLAG) === "1";
+    return window.localStorage.getItem(PAGE_SPILL_FLAG) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 export const PAGE_REF_PREFIX = "mf-page:";
