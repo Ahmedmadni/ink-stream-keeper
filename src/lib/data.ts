@@ -331,6 +331,13 @@ export function useDeleteNote() {
   return useMutation({
     mutationFn: async (id: string) => {
       requireOnlineForWrite();
+      // Imported page images live in storage; remove them with the note so they
+      // do not pile up as orphans. A cleanup failure must not block the delete.
+      try {
+        const { createSupabasePageStore } = await import("@/features/notebook/page-store-supabase");
+        const { deletePageImages } = await import("@/features/notebook/page-store");
+        await deletePageImages(createSupabasePageStore(), id);
+      } catch { /* the note still has to go */ }
       const { error } = await supabase.from("notes").delete().eq("id", id);
       if (error) throw error;
     },
