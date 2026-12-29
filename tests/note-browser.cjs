@@ -524,17 +524,34 @@ const until = async (predicate, timeout = 15000) => {
     await page.getByText("الملف المختار ليس PDF صالحًا.", { exact: true }).waitFor();
     assert.equal(created.length, 1);
     // The dialog states the real capacity, and a dense file says where it stopped.
-    assert.match(await importDialog.innerText(), /يتوقف على حجمها/);
-    await input.setInputFiles({ name: "كتاب كامل.pdf", mimeType: "application/pdf", buffer: densePdf(8) });
-    const budgetError = importDialog.getByText(/امتلأت مساحة صور الاستيراد عند الصفحة \d+ من 8\. لم يتغيّر ملفك الأصلي/);
-    await budgetError.waitFor({ timeout: 90000 });
-    assert.equal(created.length, 1);
-    await page.screenshot({ path: resolve(artifacts, "pdf-import-budget-390.png"), animations: "disabled" });
+    assert.match(await importDialog.innerText(), /حتى 500 صفحة/);
+    // A file bigger than the note text now imports: the overflow spills to
+    // storage and the note keeps a reference per page.
+    await input.setInputFiles({ name: "كتاب كامل.pdf", mimeType: "application/pdf", buffer: densePdf(2) });
+    try {
+      await until(() => created.some((note) => note.title === "كتاب كامل"), 60000);
+    } catch (error) {
+      console.log("DENSE IMPORT FAILED: " + JSON.stringify(await page.getByRole("dialog", { name: "استيراد PDF للكتابة عليه" }).innerText().catch(() => "no dialog")).slice(0, 300));
+      console.log("DENSE UPLOADS: " + storageObjects.size + " rows=" + attachmentRows.length + " errors=" + JSON.stringify(errors));
+      throw error;
+    }
+    const denseNote = created.find((note) => note.title === "كتاب كامل");
+    const densePages = decodeNotebook(denseNote.content).pages;
+    const denseRefs = densePages.flatMap((page) => page.html.match(/mf-page:[^"]+\.jpg/g) ?? []);
+    assert.equal(densePages.length, 2);
+    assert.ok(denseRefs.length > 0, "the overflow pages are references");
+    assert.ok(densePages.some((page) => page.html.includes("data:image/jpeg;base64,")), "early pages stay inline");
+    await until(() => attachmentRows.length === denseRefs.length, 60000);
+    assert.ok(attachmentRows.every((row) => row.mime_type === "image/x-notebook-page" && row.note_id === denseNote.id));
+    assert.equal(storageObjects.size, denseRefs.length, "every spilled page was uploaded once");
+    await page.screenshot({ path: resolve(artifacts, "pdf-spill-import-390.png"), animations: "disabled" });
     await page.setViewportSize({ width: 320, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await page.screenshot({ path: resolve(artifacts, "pdf-import-budget-320.png"), animations: "disabled" });
+    await page.screenshot({ path: resolve(artifacts, "pdf-spill-import-320.png"), animations: "disabled" });
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.ok(await importDialog.getByText("اختيار ملف PDF", { exact: true }).isVisible());
+    await page.getByRole("link", { name: "العودة للمذكرات", exact: true }).click();
+    await importPdf.click();
+    await input.waitFor({ state: "attached" });
     let releasePdfSave;
     holdPdfSave = new Promise((resolve) => { releasePdfSave = resolve; });
     await input.setInputFiles({ name: "ورقة دراسة.pdf", mimeType: "application/pdf", buffer: twoPagePdf() });
@@ -780,62 +797,6 @@ const until = async (predicate, timeout = 15000) => {
     await page.waitForURL("**/notes/note-created-1");
     await page.getByLabel("الصفحة 1 من 1").waitFor();
     await page.screenshot({ path: resolve(artifacts, "resume-first-page-390.png"), animations: "disabled" });
-
-    // With the spill switch on, the same dense file imports: early pages stay
-    // inline, the rest go to storage and the note keeps references to them.
-    // Gated: the switch-on render path is still being finished, and this block
-    // must not run in CI until a stored page decodes in the editor.
-    if (process.env.MEMOFLOW_SPILL_IMPORT === "1") {
-    await page.evaluate(() => localStorage.setItem("memoflow.page-spill.v1", "1"));
-    // A fresh load clears any pending import mutation from the flow above.
-    await page.goto(baseUrl + "/notes");
-    await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
-    const spillInput = page.getByLabel("اختيار ملف PDF", { exact: true });
-    await spillInput.waitFor({ state: "attached" });
-    const beforeSpill = created.length;
-    await spillInput.setInputFiles({ name: "كتاب كامل.pdf", mimeType: "application/pdf", buffer: densePdf(3) });
-    try {
-      await until(() => created.length === beforeSpill + 1, 120000);
-    } catch (error) {
-      console.log("SPILL IMPORT FAILED: " + (await page.getByRole("dialog", { name: "استيراد PDF للكتابة عليه" }).innerText().catch(() => "no dialog")));
-      console.log("SPILL ERRORS: " + JSON.stringify(errors));
-      console.log("SPILL STORAGE: " + JSON.stringify(await page.evaluate(() => performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => name.includes("/storage/")).map((name) => name.slice(-30)))));
-      throw error;
-    }
-    const spilledNote = created[created.length - 1];
-    const spilledPages = decodeNotebook(spilledNote.content).pages;
-    const spilledRefs = spilledPages.flatMap((page) => page.html.match(/mf-page:[^"]+\.jpg/g) ?? []);
-    const inlineCount = spilledPages.filter((page) => page.html.includes("data:image/jpeg;base64,")).length;
-    assert.ok(spilledRefs.length > 0, "the overflow pages are references");
-    assert.ok(inlineCount > 0, "the first pages stay inline");
-    assert.equal(spilledRefs.length + inlineCount, 3);
-    assert.equal(storageObjects.size, spilledRefs.length, "every spilled page was uploaded once");
-    await until(() => attachmentRows.length === spilledRefs.length, 60000);
-    assert.ok(attachmentRows.every((row) => row.mime_type === "image/x-notebook-page" && row.note_id === spilledNote.id));
-    await page.waitForURL(`**/notes/${spilledNote.id}`);
-    // Page past the inline pages to reach a stored one.
-    for (let i = 1; i < 3; i++) await page.getByRole("button", { name: "الصفحة التالية" }).click();
-    await page.getByLabel("الصفحة 3 من 3").waitFor();
-    // The stored page must actually decode, not just carry a blob URL.
-    await page.waitForFunction(() => [...document.querySelectorAll('img[src^="blob:"]')].some((img) => img.complete && img.naturalWidth > 0), null, { timeout: 20000 });
-    assert.ok(await page.locator('img[src^="blob:"]').first().isVisible(), "a stored page renders from storage");
-    assert.equal(await page.getByText(/تعذر حفظ المسودة على هذا الجهاز/).count(), 0, "a spilled import leaves a draft that still saves");
-    await page.screenshot({ path: resolve(artifacts, "pdf-spill-page-390.png"), animations: "disabled" });
-    await page.setViewportSize({ width: 320, height: 844 });
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await page.screenshot({ path: resolve(artifacts, "pdf-spill-page-320.png"), animations: "disabled" });
-    await page.setViewportSize({ width: 390, height: 844 });
-    // Whatever the editor renders, what it saves keeps references, never blob URLs.
-    const spillEditor = page.locator('.tiptap[contenteditable="true"]').first();
-    await spillEditor.click();
-    await page.keyboard.insertText("ملاحظة على صفحة مستوردة");
-    await until(() => spilledNote.content.includes("ملاحظة على صفحة مستوردة"));
-    const savedPages = decodeNotebook(spilledNote.content).pages;
-    assert.ok(savedPages.some((page) => /mf-page:/.test(page.html)), "saved content keeps the reference");
-    assert.equal(savedPages.some((page) => page.html.includes("blob:")), false, "a blob URL never reaches the note");
-    assert.equal(savedPages.filter((page) => page.html.includes("data:image/jpeg;base64,")).length, inlineCount);
-    await page.evaluate(() => localStorage.removeItem("memoflow.page-spill.v1"));
-    }
 
     // A page that references a stored image renders it, and whatever the editor
     // saves keeps the reference instead of the object URL.
