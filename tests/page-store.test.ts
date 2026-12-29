@@ -10,6 +10,8 @@ import {
   parsePageRef,
   replacePageRefs,
   storePageImages,
+  uploadPageImages,
+  registerPageImages,
   type PageStorePort,
 } from "../src/features/notebook/page-store";
 
@@ -169,5 +171,25 @@ describe("editor round-trip", () => {
     expect(resolver.display(stored)).toBe(stored);
     expect(resolver.restore(stored)).toBe(stored);
     resolver.clear();
+  });
+});
+
+describe("spilling one import", () => {
+  test("uploading is separate from registering, so the note is created last", async () => {
+    const { port, uploads, rows } = fakePort();
+    const pages = [{ index: 6, blob: new Blob([new Uint8Array(5)]) }];
+    const refs = await uploadPageImages(port, { uid: UID, batchId: BATCH, pages });
+    expect(refs).toEqual([makePageRef(BATCH, 6)]);
+    expect(uploads).toHaveLength(1);
+    expect(rows).toHaveLength(0);
+    await registerPageImages(port, { uid: UID, batchId: BATCH, noteId: NOTE, pages });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].storagePath).toBe(`${UID}/notebook-pages/${BATCH}/6.jpg`);
+  });
+
+  test("registering nothing writes nothing", async () => {
+    const { port, rows } = fakePort();
+    await registerPageImages(port, { uid: UID, batchId: BATCH, noteId: NOTE, pages: [] });
+    expect(rows).toHaveLength(0);
   });
 });
