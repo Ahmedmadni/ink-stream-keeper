@@ -1,6 +1,6 @@
 import { createPage, serializeNotebook, type NotebookPage } from "./model";
 import { pdfPreviewScale } from "./vault-pdf-policy";
-import { makePageRef, pageSpillEnabled, type PageImage } from "./page-store";
+import { makePageRef, pageInlineBudget, pageSpillEnabled, type PageImage } from "./page-store";
 
 export const MAX_IMPORT_PDF_BYTES = 8 * 1024 * 1024;
 export const MAX_IMPORT_PDF_PAGES = 8;
@@ -28,7 +28,7 @@ export async function importPdfAsNotebook(file: File, signal: AbortSignal, onPag
   const spillAllowed = pageSpillEnabled();
   const byteCeiling = spillAllowed ? MAX_IMPORT_PDF_BYTES_SPILLED : MAX_IMPORT_PDF_BYTES;
   const pageCeiling = spillAllowed ? MAX_IMPORT_PDF_PAGES_SPILLED : MAX_IMPORT_PDF_PAGES;
-  const inlineBudget = spillAllowed ? INLINE_BUDGET_SPILLED : MAX_RASTER_DATA;
+  const inlineBudget = spillAllowed ? pageInlineBudget(INLINE_BUDGET_SPILLED) : MAX_RASTER_DATA;
   const batchId = crypto.randomUUID();
   const spilled: PageImage[] = [];
   if (file.size > byteCeiling) throw new Error(`حجم الملف أكبر من ${byteCeiling / (1024 * 1024)} ميجابايت. قسّمه إلى أجزاء أصغر ثم استورد كل جزء.`);
