@@ -112,16 +112,43 @@ export type PageStorePort = {
   deleteRows(ids: string[]): Promise<void>;
 };
 
-/** Uploads spilled pages. Returns the reference for each page, in order. */
+export const PAGE_UPLOAD_TIMEOUT_MS = 60_000;
+
+/** Bound each acknowledgement, not the whole book. The SDK does not expose a
+ * request abort option for upload; a timed-out/cancelled request might finish
+ * on the server. Never continue that batch or create a note from it. A retry
+ * uses a new batch ID, so a late acknowledgement cannot affect the new note. */
+function awaitPageUpload(upload: () => Promise<void>, signal?: AbortSignal, timeoutMs = PAGE_UPLOAD_TIMEOUT_MS): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const onAbort = () => finish(() => reject(signal?.reason ?? new DOMException("Aborted", "AbortError")));
+    const timer = setTimeout(() => finish(() => reject(new Error("انتهت مهلة رفع صورة الصفحة. تحقق من الاتصال وأعد الاستيراد؛ ملفك الأصلي كما هو."))), timeoutMs);
+    function finish(settle: () => void) {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      settle();
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    Promise.resolve().then(() => {
+      signal?.throwIfAborted();
+      return upload();
+    }).then(() => finish(resolve), (error) => finish(() => reject(error)));
+  });
+}
+
+/** Uploads spilled pages. Returns the reference for each acknowledged page, in order. */
 export async function uploadPageImages(
   port: PageStorePort,
-  input: { uid: string; batchId: string; pages: PageImage[] },
+  input: { uid: string; batchId: string; pages: PageImage[]; signal?: AbortSignal; onProgress?: (done: number, total: number) => void; timeoutMs?: number },
 ): Promise<string[]> {
   const refs: string[] = [];
   for (const page of input.pages) {
+    input.signal?.throwIfAborted();
     const ref = makePageRef(input.batchId, page.index);
-    await port.upload(pageObjectPath(input.uid, ref), page.blob);
+    await awaitPageUpload(() => port.upload(pageObjectPath(input.uid, ref), page.blob), input.signal, input.timeoutMs);
+    input.signal?.throwIfAborted();
     refs.push(ref);
+    input.onProgress?.(refs.length, input.pages.length);
   }
   return refs;
 }

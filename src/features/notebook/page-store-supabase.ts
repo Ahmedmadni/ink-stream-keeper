@@ -18,7 +18,11 @@ export async function loadPageImage(ref: string): Promise<Blob> {
 export function createSupabasePageStore(): PageStorePort {
   return {
     async upload(path, blob) {
-      const { error } = await supabase.storage.from(BUCKET).upload(path, blob, {
+      // Send the JPEG itself, not a browser-generated multipart Blob body.
+      // This follows the backup storage port's binary upload path and avoids
+      // repeated multipart construction in WebView/Chromium.
+      const bytes = await blob.arrayBuffer();
+      const { error } = await supabase.storage.from(BUCKET).upload(path, bytes, {
         cacheControl: "3600",
         upsert: false,
         contentType: "image/jpeg",
@@ -69,9 +73,11 @@ async function pageStoreUser(): Promise<string> {
 }
 
 /** Uploads the pages of one import that did not fit the note text. */
-export async function uploadSpilledPages(batchId: string, pages: PageImage[]): Promise<void> {
+export async function uploadSpilledPages(
+  batchId: string, pages: PageImage[], signal: AbortSignal, onProgress: (done: number, total: number) => void,
+): Promise<void> {
   const { uploadPageImages } = await import("./page-store");
-  await uploadPageImages(createSupabasePageStore(), { uid: await pageStoreUser(), batchId, pages });
+  await uploadPageImages(createSupabasePageStore(), { uid: await pageStoreUser(), batchId, pages, signal, onProgress });
 }
 
 /** Registers uploaded pages against the note that now holds their references. */

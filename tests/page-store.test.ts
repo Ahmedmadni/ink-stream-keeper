@@ -187,6 +187,58 @@ describe("spilling one import", () => {
     expect(rows[0].storagePath).toBe(`${UID}/notebook-pages/${BATCH}/6.jpg`);
   });
 
+  test("sequential imports acknowledge every page with independent paths", async () => {
+    const { port, uploads, rows } = fakePort();
+    const pages = [1, 2, 3].map((index) => ({ index, blob: new Blob([String(index)]) }));
+    const progress: number[][] = [];
+    for (const [batchId, noteId] of [[BATCH, NOTE], ["batch-0002-abcd", "note-2"]]) {
+      await uploadPageImages(port, { uid: UID, batchId, pages, onProgress: (done, total) => progress.push([done, total]) });
+      await registerPageImages(port, { uid: UID, batchId, noteId, pages });
+    }
+    expect(new Set(uploads.map((entry) => entry.path)).size).toBe(6);
+    expect(rows.filter((row) => row.noteId === NOTE)).toHaveLength(3);
+    expect(rows.filter((row) => row.noteId === "note-2")).toHaveLength(3);
+    expect(progress).toEqual([[1, 3], [2, 3], [3, 3], [1, 3], [2, 3], [3, 3]]);
+  });
+
+  test("a missing second acknowledgement releases the import without registering or sending later pages", async () => {
+    const { port, uploads, rows } = fakePort();
+    const upload = port.upload;
+    let release!: () => void;
+    port.upload = async (path, blob) => {
+      await upload(path, blob);
+      if (path.endsWith("/2.jpg")) await new Promise<void>((resolve) => { release = resolve; });
+    };
+    const pages = [1, 2, 3].map((index) => ({ index, blob: new Blob([String(index)]) }));
+    const progress: number[] = [];
+    await expect(uploadPageImages(port, { uid: UID, batchId: BATCH, pages, timeoutMs: 20, onProgress: (done) => progress.push(done) })).rejects.toThrow("انتهت مهلة رفع");
+    expect(progress).toEqual([1]);
+    expect(uploads).toHaveLength(2);
+    expect(rows).toHaveLength(0);
+    release();
+    await Promise.resolve();
+    port.upload = upload;
+    await uploadPageImages(port, { uid: UID, batchId: "batch-retry-abcd", pages });
+    expect(uploads).toHaveLength(5);
+    expect(progress).toEqual([1]);
+  });
+
+  test("cancelling an awaiting upload cannot resume the abandoned batch", async () => {
+    const { port, uploads } = fakePort();
+    const upload = port.upload;
+    const controller = new AbortController();
+    let release!: () => void;
+    port.upload = async (path, blob) => {
+      await upload(path, blob);
+      await new Promise<void>((resolve) => { release = resolve; controller.abort(); });
+    };
+    const pages = [1, 2].map((index) => ({ index, blob: new Blob([String(index)]) }));
+    await expect(uploadPageImages(port, { uid: UID, batchId: BATCH, pages, signal: controller.signal })).rejects.toThrow();
+    release();
+    await Promise.resolve();
+    expect(uploads).toHaveLength(1);
+  });
+
   test("registering nothing writes nothing", async () => {
     const { port, rows } = fakePort();
     await registerPageImages(port, { uid: UID, batchId: BATCH, noteId: NOTE, pages: [] });
