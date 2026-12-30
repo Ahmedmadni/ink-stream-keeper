@@ -127,6 +127,7 @@ function NotesPage({ userId }: { userId: string }) {
     setImportError("");
     setImportFilename(file.name);
     setImportStatus("جارٍ تجهيز الملف…");
+    let uploading = false;
     try {
       const { importPdfAsNotebook } = await import("@/features/notebook/pdf-import");
       controller.signal.throwIfAborted();
@@ -135,10 +136,14 @@ function NotesPage({ userId }: { userId: string }) {
       const spilled = result.spill.pages;
       if (spilled.length > 0) {
         // Upload first: a note must never be created pointing at missing pages.
-        setImportStatus(`جارٍ رفع الصفحات: ${spilled.length}`);
+        uploading = true;
+        setImportStatus(`جارٍ رفع الصفحات: 0 من ${spilled.length}`);
         const { uploadSpilledPages } = await import("@/features/notebook/page-store-supabase");
-        await uploadSpilledPages(result.spill.batchId, spilled);
+        await uploadSpilledPages(result.spill.batchId, spilled, controller.signal, (done, total) => {
+          if (importOperation.current === operation) setImportStatus(`جارٍ رفع الصفحات: ${done} من ${total}`);
+        });
         controller.signal.throwIfAborted();
+        uploading = false;
       }
       operation.saving = true;
       setImportSaving(true);
@@ -168,6 +173,7 @@ function NotesPage({ userId }: { userId: string }) {
       if (!controller.signal.aborted) {
         setImportError(operation.saving ? "تعذر حفظ المذكرة. تحقق من الاتصال ثم افحص المكتبة قبل إعادة المحاولة. ملفك الأصلي كما هو."
           : error instanceof Error && /[\u0600-\u06ff]/.test(error.message) ? error.message
+          : uploading ? "تعذر رفع صور الصفحات. تحقق من الاتصال وأعد الاستيراد؛ ملفك الأصلي كما هو."
           : "تعذرت قراءة الملف. تأكد أنه صالح وغير محمي بكلمة مرور.");
       }
     } finally {

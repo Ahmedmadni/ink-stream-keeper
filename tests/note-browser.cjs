@@ -191,11 +191,14 @@ const until = async (predicate, timeout = 15000) => {
         const key = decodeURIComponent(parsed.pathname.slice("/storage/v1/object/note-attachments/".length));
         const method = request.method();
         if (method === "POST" || method === "PUT") {
-          // The upload is multipart and Playwright hands back the framed body, so
-          // store a real JPEG fixture instead: the point of this mock is that the
-          // download side gets bytes the browser can decode and render.
-          storageObjects.set(key, Buffer.from(PAGE_JPEG_BASE64, "base64"));
-          return route.fulfill({ json: { Key: `note-attachments/${key}` } });
+          // Preserve the exact uploaded bytes, rather than replacing them with
+          // a known-good image. The SDK uses its binary JPEG upload path.
+          const bytes = request.postDataBuffer();
+          assert.match(request.headers()["content-type"], /^image\/jpeg/);
+          assert.ok(bytes && bytes[0] === 0xff && bytes[1] === 0xd8, "uploaded JPEG starts with SOI");
+          assert.equal(storageObjects.has(key), false, "each page has a unique upload path");
+          storageObjects.set(key, bytes);
+          return route.fulfill({ json: { Key: `note-attachments/${key}`, Id: `object-${storageObjects.size}` } });
         }
         if (method === "DELETE") {
           for (const item of JSON.parse(request.postData() ?? "[]")) storageObjects.delete(item);
@@ -772,28 +775,48 @@ const until = async (predicate, timeout = 15000) => {
     await page.getByLabel("الصفحة 1 من 1").waitFor();
     await page.screenshot({ path: resolve(artifacts, "resume-first-page-390.png"), animations: "disabled" });
 
-    // A file bigger than the note text now imports: the overflow spills to
-    // storage and the note keeps a reference per page.
-    await page.goto(baseUrl + "/notes");
-    await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
-    const denseInput = page.getByLabel("اختيار ملف PDF", { exact: true });
-    await denseInput.waitFor({ state: "attached" });
-    await denseInput.setInputFiles({ name: "كتاب كامل.pdf", mimeType: "application/pdf", buffer: densePdf(2) });
-    await until(() => created.some((note) => note.title === "كتاب كامل"), 90000);
-    const denseNote = created.find((note) => note.title === "كتاب كامل");
-    const densePages = decodeNotebook(denseNote.content).pages;
-    const denseRefs = densePages.flatMap((page) => page.html.match(/mf-page:[^"]+\.jpg/g) ?? []);
-    assert.equal(densePages.length, 2);
-    assert.ok(denseRefs.length > 0, "the overflow pages are references");
-    assert.ok(densePages.some((page) => page.html.includes("data:image/jpeg;base64,")), "early pages stay inline");
-    await until(() => attachmentRows.length === denseRefs.length, 60000);
-    assert.ok(attachmentRows.every((row) => row.mime_type === "image/x-notebook-page" && row.note_id === denseNote.id));
-    assert.equal(storageObjects.size, denseRefs.length, "every spilled page was uploaded once");
-    await page.screenshot({ path: resolve(artifacts, "pdf-spill-import-390.png"), animations: "disabled" });
-    await page.setViewportSize({ width: 320, height: 844 });
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await page.screenshot({ path: resolve(artifacts, "pdf-spill-import-320.png"), animations: "disabled" });
-    await page.setViewportSize({ width: 390, height: 844 });
+    // Default-on spill: two dense imports in the same browser session, using
+    // the actual return-to-library link between them (no page reload/reset).
+    await page.getByRole("link", { name: "العودة للمذكرات" }).click();
+    const importedBatches = new Set();
+    let totalSpilled = 0;
+    for (const [title, pageCount] of [["كتاب كامل أول", 3], ["كتاب كامل ثان", 4]]) {
+      const before = created.length;
+      await page.getByRole("button", { name: "استيراد PDF", exact: true }).click();
+      const denseInput = page.getByLabel("اختيار ملف PDF", { exact: true });
+      await denseInput.waitFor({ state: "attached" });
+      await denseInput.setInputFiles({ name: `${title}.pdf`, mimeType: "application/pdf", buffer: densePdf(pageCount) });
+      await until(() => created.some((note) => note.title === title), 90000);
+      assert.equal(created.length, before + 1, "one note created per PDF");
+      const note = created.find((entry) => entry.title === title);
+      const pages = decodeNotebook(note.content).pages;
+      const refs = pages.flatMap((item) => item.html.match(/mf-page:[^"]+\.jpg/g) ?? []);
+      const inlineCount = pages.filter((item) => item.html.includes("data:image/jpeg;base64,")).length;
+      assert.equal(pages.length, pageCount);
+      assert.ok(refs.length >= 2, "at least two storage uploads in each batch");
+      assert.ok(inlineCount > 0, "early pages stay inline");
+      assert.equal(refs.length + inlineCount, pageCount);
+      const batch = refs[0].split("/")[1];
+      assert.equal(importedBatches.has(batch), false, "new import has a separate batch ID");
+      importedBatches.add(batch);
+      totalSpilled += refs.length;
+      await until(() => attachmentRows.filter((row) => row.note_id === note.id).length === refs.length, 60000);
+      const rows = attachmentRows.filter((row) => row.note_id === note.id);
+      assert.deepEqual(rows.map((row) => row.storage_path).sort(), refs.map((ref) => `${user.id}/${ref.slice("mf-page:".length)}`).sort());
+      assert.ok(rows.every((row) => row.mime_type === "image/x-notebook-page" && row.size_bytes === storageObjects.get(row.storage_path)?.length));
+      assert.equal(storageObjects.size, totalSpilled, "all uploaded objects accounted for");
+      await page.waitForURL(`**/notes/${note.id}`);
+      for (let i = 1; i < pageCount; i++) await page.getByRole("button", { name: "الصفحة التالية" }).click();
+      await page.getByLabel(`الصفحة ${pageCount} من ${pageCount}`).waitFor();
+      await page.waitForFunction(() => [...document.querySelectorAll('img[src^="blob:"]')].some((img) => img.complete && img.naturalWidth > 0), null, { timeout: 30000 });
+      await page.screenshot({ path: resolve(artifacts, `pdf-spill-import-${pageCount}-390.png`), animations: "disabled" });
+      await page.setViewportSize({ width: 320, height: 844 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await page.screenshot({ path: resolve(artifacts, `pdf-spill-import-${pageCount}-320.png`), animations: "disabled" });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("link", { name: "العودة للمذكرات" }).click();
+    }
+    console.log(`PASS: 2 consecutive default-on dense PDF imports; ${totalSpilled} exact JPEG uploads and attachment rows, separate batch IDs, decoded stored images, no page reload.`);
 
     // A page that references a stored image renders it, and whatever the editor
     // saves keeps the reference instead of the object URL.
@@ -840,7 +863,7 @@ const until = async (predicate, timeout = 15000) => {
     assert.equal(savedBook.pages[1].html.includes("blob:"), false, "a blob URL never reaches the note");
     assert.deepEqual(errors, []);
     console.log("PASS: Notes library direct PDF entry and one-tap new note with typed text and emulated pen ink saved, category/favorites filters, content search, opening a result, clear filters, 320px layout, keyboard options focus, and list/ordering controls.");
-    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, dense-file budget message, two-page raster import, editor toolbar, pagination, responsive layout, reopen, reopening at the stopped page without leaking it to another note, and a stored page image that renders from storage and saves back as a reference.");
+    console.log("PASS: Freenotes-inspired library, templates, PDF cancel/save isolation, invalid PDF rejection, consecutive dense-file spill imports, two-page raster import, editor toolbar, pagination, responsive layout, reopen, reopening at the stopped page without leaking it to another note, and a stored page image that renders from storage and saves back as a reference.");
     console.log(
       "PASS: note editor — serialized delayed writes, newer input retained, failed write/reload/retry, conflict/reload/explicit resolution, metadata CAS retry, identity guard, quota warning.",
     );
